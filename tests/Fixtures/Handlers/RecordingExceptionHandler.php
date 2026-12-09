@@ -11,8 +11,8 @@ use Ylsalame\LaravelUseCases\Exceptions\PackageExceptionHandler;
 use Ylsalame\LaravelUseCases\Exceptions\UseCaseExceptionHandler;
 
 /**
- * Replaces what error_handler_mode 'wrapper' used to do: decorate the package handler's
- * response, here by adding the exception's message.
+ * Decorates the package handler's response, here by adding the exception's message: the way an
+ * application adjusts error responses without replacing the handler.
  */
 final class RecordingExceptionHandler implements UseCaseExceptionHandler
 {

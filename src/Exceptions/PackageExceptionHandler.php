@@ -42,7 +42,7 @@ class PackageExceptionHandler implements UseCaseExceptionHandler
      */
     public const string MESSAGE_HANDLER_FAILED = 'Error code A-0034';
 
-    /** Keys of every error response body. */
+    /** Keys of the error response body. Which ones appear depends on the exception and on app.debug. */
     public const string KEY_STATUS = 'status';
 
     public const string KEY_STATUS_CODE = 'statusCode';
@@ -55,7 +55,10 @@ class PackageExceptionHandler implements UseCaseExceptionHandler
 
     public const string KEY_TIMESTAMP = 'timestamp';
 
-    /** Exception detail; filled only when app.debug is true. */
+    /**
+     * Exception detail. Filled only when app.debug is true, except in the MESSAGE_HANDLER_FAILED
+     * response, which always carries the message of the failure that stopped the handler.
+     */
     public const string KEY_ERROR_DATA = 'errorData';
 
     /** Validation errors, keyed by field. */
