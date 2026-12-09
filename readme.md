@@ -167,7 +167,7 @@ $project = $this->projectCreate->handleWithoutResource($row);
 ```
 
 - `handleWithoutResource($data)` validates and runs `execute()`, and returns its raw, typed result.
-- `handle($data)` does the same and, when `RESOURCE` is declared and `$autoResource` is `true`, shapes the result exactly as an endpoint would, returning its array form.
+- `handle($data, $request)` does the same and, when `RESOURCE` is declared and `$autoResource` is `true`, shapes the result exactly as an endpoint would, returning its array form. `$request` is handed to the Resource; nothing is read from the global request. Outside an HTTP request, such as in a queued job, pass one built for the purpose (`Request::create('/')`).
 
 Inject the UseCase through the constructor.
 
@@ -228,4 +228,5 @@ $this->app->bind(UseCaseExceptionHandler::class, MyExceptionHandler::class);
 ## Development
 
 - `composer test` runs the test suite.
+- `composer coverage` prints line coverage; it needs a coverage driver (PCOV or Xdebug).
 - `composer analyse` runs PHPStan (level 10, phpstan-strict-rules, Larastan) on `src/` and `tests/`.

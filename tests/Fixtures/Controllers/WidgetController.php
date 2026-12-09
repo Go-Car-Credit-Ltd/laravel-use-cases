@@ -20,6 +20,7 @@ use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\NothingUseCase;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\PaginatedGivenArrayUseCase;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\PaginatedUseCase;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\SingleListUseCase;
+use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\ThrowingUseCase;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\WidgetUpdateUseCase;
 
 /**
@@ -101,5 +102,10 @@ final class WidgetController extends BaseController
     public function failing(Request $request): JsonResponse
     {
         return $this->runUseCase(FailingUseCase::class, $request);
+    }
+
+    public function throwing(Request $request): JsonResponse
+    {
+        return $this->runUseCase(ThrowingUseCase::class, $request);
     }
 }

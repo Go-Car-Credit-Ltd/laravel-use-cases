@@ -3,6 +3,7 @@
 namespace Ylsalame\LaravelUseCases;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -74,9 +75,11 @@ abstract class BaseUseCase
      * and $autoResource is true, shaping by RESOURCE_SHAPE.
      *
      * @param  array<string, mixed>  $data
+     * @param  Request  $request  Handed to the RESOURCE when shaping. Outside an HTTP request,
+     *                            such as in a queued job, pass one built for the purpose.
      * @return TResult|array<array-key, mixed>|null
      */
-    public function handle(array $data): mixed
+    public function handle(array $data, Request $request): mixed
     {
         if (! $this->shouldTransformWithResource() || static::RESOURCE === null) {
             return $this->handleWithoutResource($data);
@@ -87,7 +90,7 @@ abstract class BaseUseCase
 
         $result = $this->handleWithoutResource($data);
 
-        return ResourceShaper::shape(static::class, static::RESOURCE_SHAPE, static::RESOURCE, $result, request());
+        return ResourceShaper::shape(static::class, static::RESOURCE_SHAPE, static::RESOURCE, $result, $request);
     }
 
     /**

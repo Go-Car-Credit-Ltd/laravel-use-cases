@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Ylsalame\LaravelUseCases\Tests\Feature;
 
+use Illuminate\Http\Request;
+use Ylsalame\LaravelUseCases\Tests\Fixtures\Controllers\WidgetController;
 use Ylsalame\LaravelUseCases\Tests\TestCase;
 
 /**
@@ -18,6 +20,13 @@ class UseCasePipelineTest extends TestCase
 
         $response->assertStatus(200);
         $response->assertExactJson(['greeting' => 'Hello John']);
+    }
+
+    public function test_a_controller_method_called_without_routing_uses_the_request_body_alone(): void
+    {
+        $response = (new WidgetController())->greet(Request::create('/greet', 'GET', ['name' => 'Ann']));
+
+        self::assertSame(['greeting' => 'Hello Ann'], $response->getData(true));
     }
 
     public function test_the_form_request_rules_are_enforced(): void

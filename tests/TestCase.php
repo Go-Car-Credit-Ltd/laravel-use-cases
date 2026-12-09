@@ -10,6 +10,7 @@ use Ylsalame\LaravelUseCases\Providers\LaravelUseCasesServiceProvider;
 use Ylsalame\LaravelUseCases\Support\UseCaseExecutionContext;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\Controllers\WidgetController;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\Support\ExecutionRecorder;
+use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\ThrowingUseCase;
 
 abstract class TestCase extends Orchestra
 {
@@ -18,6 +19,7 @@ abstract class TestCase extends Orchestra
         parent::setUp();
 
         ExecutionRecorder::$executed = false;
+        ThrowingUseCase::$toThrow = null;
         UseCaseExecutionContext::clear();
     }
 
@@ -61,5 +63,6 @@ abstract class TestCase extends Orchestra
         $router->get('/collection-given-paginator', [WidgetController::class, 'collectionGivenPaginator']);
         $router->get('/paginated-given-array', [WidgetController::class, 'paginatedGivenArray']);
         $router->get('/failing', [WidgetController::class, 'failing']);
+        $router->get('/throwing', [WidgetController::class, 'throwing']);
     }
 }
