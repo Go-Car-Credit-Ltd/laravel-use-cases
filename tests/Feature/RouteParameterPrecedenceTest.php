@@ -26,7 +26,7 @@ class RouteParameterPrecedenceTest extends TestCase
         $response = $this->postJson('/widgets/from-url', ['widget_id' => 'from-body']);
 
         $response->assertStatus(200);
-        $this->assertSame(
+        self::assertSame(
             'from-url',
             $response->json('acted_on'),
             'the path segment must identify the resource, not the payload',
@@ -38,7 +38,7 @@ class RouteParameterPrecedenceTest extends TestCase
         $response = $this->postJson('/widgets/from-url', []);
 
         $response->assertStatus(200);
-        $this->assertSame('from-url', $response->json('acted_on'));
+        self::assertSame('from-url', $response->json('acted_on'));
     }
 
     public function test_a_body_field_cannot_forge_controller_context(): void
@@ -47,7 +47,7 @@ class RouteParameterPrecedenceTest extends TestCase
             ->postJson('/widgets/w-1/with-ip', ['client_ip' => '198.51.100.1']);
 
         $response->assertStatus(200);
-        $this->assertSame(
+        self::assertSame(
             '203.0.113.7',
             $response->json('client_ip'),
             'context the controller supplies must win over the payload',

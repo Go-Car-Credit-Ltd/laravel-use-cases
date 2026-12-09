@@ -9,6 +9,8 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use LogicException;
+use Ylsalame\LaravelUseCases\Http\Resources\ResourceShape;
+use Ylsalame\LaravelUseCases\Http\Resources\ResourceShaper;
 use Ylsalame\LaravelUseCases\Support\UseCaseExecutionContext;
 
 /**
@@ -25,28 +27,38 @@ abstract class BaseUseCase
      *
      * @var class-string<FormRequest>|null
      */
-    public const REQUEST = null;
+    public const ?string REQUEST = null;
 
     /**
-     * The Resource that shapes the result. Required when the UseCase is called from an
-     * endpoint through BaseController::runUseCase(). Optional for handle(): without one,
-     * handle() returns the raw result.
+     * The Resource that shapes the result. Required by every RESOURCE_SHAPE except None.
+     * Without one, handle() returns the raw result.
      *
      * @var class-string<JsonResource>|null
      */
-    public const RESOURCE = null;
+    public const ?string RESOURCE = null;
 
     /**
-     * When true, BaseController puts the whole result into one RESOURCE instance, even when
-     * the result is a list, a countable object or a paginator. By default those become a
-     * Resource collection.
+     * How the result becomes output. Required for an endpoint, and for handle() when RESOURCE
+     * is declared.
      */
-    public const RESOURCE_AS_SINGLE = false;
+    public const ?ResourceShape RESOURCE_SHAPE = null;
+
+    /**
+     * Laravel's rule that stops validating an attribute at its first failing rule. Every rule
+     * set from REQUEST gets it, so each field reports one error.
+     */
+    private const string STOP_ON_FIRST_FAILURE_RULE = 'bail';
+
+    /** Laravel's separator between rules in a string-form rule set. */
+    private const string RULE_SEPARATOR = '|';
+
+    /** DB::transactionLevel() when no transaction is open. */
+    private const int NO_OPEN_TRANSACTION = 0;
 
     protected bool $isInternalUseCase = false;
 
     /**
-     * When true, the result of execute() is transformed with RESOURCE when handle() is used.
+     * When true, handle() shapes the result with RESOURCE and RESOURCE_SHAPE.
      */
     protected bool $autoResource = true;
 
@@ -58,26 +70,29 @@ abstract class BaseUseCase
     protected bool $transactional = true;
 
     /**
-     * Execute the use case with transaction handling, validation and (when RESOURCE is set and
-     * $autoResource is true) Resource transformation.
+     * Execute the use case with transaction handling, validation and, when RESOURCE is declared
+     * and $autoResource is true, shaping by RESOURCE_SHAPE.
      *
      * @param  array<string, mixed>  $data
-     * @return TResult|mixed
+     * @return TResult|array<array-key, mixed>|null
      */
     public function handle(array $data): mixed
     {
-        $result = $this->handleWithoutResource($data);
-
         if (! $this->shouldTransformWithResource() || static::RESOURCE === null) {
-            return $result;
+            return $this->handleWithoutResource($data);
         }
 
-        return $this->transformWithResource(static::RESOURCE, $result);
+        // Checked before execute() so a declaration mistake can't surface after a commit.
+        ResourceShaper::declaredShape(static::class, static::RESOURCE_SHAPE, static::RESOURCE);
+
+        $result = $this->handleWithoutResource($data);
+
+        return ResourceShaper::shape(static::class, static::RESOURCE_SHAPE, static::RESOURCE, $result, request());
     }
 
     /**
-     * Execute the use case with validation and transaction handling, without any Resource
-     * transformation. BaseController uses it so it can apply the Resource itself.
+     * Execute the use case with validation and transaction handling, without shaping the result.
+     * BaseController uses it so it can shape the result itself.
      *
      * @param  array<string, mixed>  $data
      * @return TResult
@@ -88,7 +103,7 @@ abstract class BaseUseCase
 
         $validatedData = $this->validateWithFormRequest($data);
 
-        if (DB::transactionLevel() > 0 || ! $this->isTransactional()) {
+        if (DB::transactionLevel() > self::NO_OPEN_TRANSACTION || ! $this->isTransactional()) {
             return $this->execute($validatedData);
         }
 
@@ -126,8 +141,8 @@ abstract class BaseUseCase
         $rules = [];
         foreach ($this->rulesOf($formRequest) as $attribute => $rule) {
             $rules[$attribute] = match (true) {
-                is_string($rule) => 'bail|' . $rule,
-                is_array($rule) => array_merge(['bail'], $rule),
+                is_string($rule) => self::STOP_ON_FIRST_FAILURE_RULE . self::RULE_SEPARATOR . $rule,
+                is_array($rule) => array_merge([self::STOP_ON_FIRST_FAILURE_RULE], $rule),
                 default => $rule,
             };
         }
@@ -183,22 +198,6 @@ abstract class BaseUseCase
     protected function shouldTransformWithResource(): bool
     {
         return $this->autoResource;
-    }
-
-    /**
-     * Apply the Resource to the result and return its array form. When the Resource's toArray()
-     * returns null, the Resource itself is returned.
-     *
-     * @param  class-string<JsonResource>  $resourceClass
-     */
-    protected function transformWithResource(string $resourceClass, mixed $result): mixed
-    {
-        $resource = new $resourceClass($result);
-
-        /** @var mixed $array a Resource subclass may return null from toArray() */
-        $array = $resource->toArray(request());
-
-        return $array === null ? $resource : $array;
     }
 
     /**

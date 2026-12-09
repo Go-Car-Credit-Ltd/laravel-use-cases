@@ -1,0 +1,40 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Ylsalame\LaravelUseCases\Tests\Feature;
+
+use Illuminate\Support\Facades\DB;
+use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\ReadOnlyProbeUseCase;
+use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\TransactionProbeUseCase;
+use Ylsalame\LaravelUseCases\Tests\TestCase;
+
+/**
+ * The transaction depth execute() runs at.
+ */
+class TransactionTest extends TestCase
+{
+    public function test_an_outermost_call_runs_inside_one_transaction(): void
+    {
+        self::assertSame(['level' => 1], (new TransactionProbeUseCase())->handle([]));
+    }
+
+    public function test_a_call_inside_a_callers_transaction_joins_it_rather_than_nesting(): void
+    {
+        $result = DB::transaction(static fn (): mixed => (new TransactionProbeUseCase())->handle([]));
+
+        self::assertSame(['level' => 1], $result);
+    }
+
+    public function test_a_read_only_use_case_runs_outside_any_transaction(): void
+    {
+        self::assertSame(['level' => 0], (new ReadOnlyProbeUseCase())->handle([]));
+    }
+
+    public function test_a_read_only_use_case_still_joins_a_callers_transaction(): void
+    {
+        $result = DB::transaction(static fn (): mixed => (new ReadOnlyProbeUseCase())->handle([]));
+
+        self::assertSame(['level' => 1], $result);
+    }
+}

@@ -6,17 +6,20 @@ namespace Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases;
 
 use RuntimeException;
 use Ylsalame\LaravelUseCases\BaseUseCase;
+use Ylsalame\LaravelUseCases\Http\Resources\ResourceShape;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\Requests\EmptyRequest;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\Resources\PassThroughResource;
 
 /**
  * @extends BaseUseCase<never>
  */
-class FailingUseCase extends BaseUseCase
+final class FailingUseCase extends BaseUseCase
 {
-    public const REQUEST = EmptyRequest::class;
+    public const string REQUEST = EmptyRequest::class;
 
-    public const RESOURCE = PassThroughResource::class;
+    public const string RESOURCE = PassThroughResource::class;
+
+    public const ResourceShape RESOURCE_SHAPE = ResourceShape::Single;
 
     protected function execute(array $data): never
     {

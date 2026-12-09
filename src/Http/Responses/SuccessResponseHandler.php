@@ -12,5 +12,8 @@ use Illuminate\Http\JsonResponse;
  */
 interface SuccessResponseHandler
 {
-    public function handle(mixed $data): JsonResponse;
+    /**
+     * @param  array<array-key, mixed>|null  $data  The shaped result; null for ResourceShape::None.
+     */
+    public function handle(?array $data): JsonResponse;
 }

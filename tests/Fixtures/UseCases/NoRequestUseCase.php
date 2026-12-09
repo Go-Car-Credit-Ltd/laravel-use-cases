@@ -11,7 +11,7 @@ use Ylsalame\LaravelUseCases\BaseUseCase;
  *
  * @extends BaseUseCase<array<string, mixed>>
  */
-class NoRequestUseCase extends BaseUseCase
+final class NoRequestUseCase extends BaseUseCase
 {
     protected function execute(array $data): array
     {

@@ -9,7 +9,7 @@ use Orchestra\Testbench\TestCase as Orchestra;
 use Ylsalame\LaravelUseCases\Providers\LaravelUseCasesServiceProvider;
 use Ylsalame\LaravelUseCases\Support\UseCaseExecutionContext;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\Controllers\WidgetController;
-use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\NoResourceUseCase;
+use Ylsalame\LaravelUseCases\Tests\Fixtures\Support\ExecutionRecorder;
 
 abstract class TestCase extends Orchestra
 {
@@ -17,7 +17,7 @@ abstract class TestCase extends Orchestra
     {
         parent::setUp();
 
-        NoResourceUseCase::$executed = false;
+        ExecutionRecorder::$executed = false;
         UseCaseExecutionContext::clear();
     }
 
@@ -50,10 +50,16 @@ abstract class TestCase extends Orchestra
         $router->post('/widgets/{widget_id}', [WidgetController::class, 'update']);
         $router->post('/widgets/{widget_id}/with-ip', [WidgetController::class, 'updateWithClientIp']);
         $router->get('/without-resource', [WidgetController::class, 'withoutResource']);
+        $router->get('/without-shape', [WidgetController::class, 'withoutShape']);
+        $router->get('/none-shape-with-resource', [WidgetController::class, 'noneShapeWithResource']);
         $router->get('/internal', [WidgetController::class, 'internal']);
         $router->get('/list', [WidgetController::class, 'list']);
-        $router->get('/list-as-single', [WidgetController::class, 'listAsSingle']);
+        $router->get('/single-list', [WidgetController::class, 'singleList']);
         $router->get('/paginated', [WidgetController::class, 'paginated']);
+        $router->get('/nothing', [WidgetController::class, 'nothing']);
+        $router->get('/collection-given-scalar', [WidgetController::class, 'collectionGivenScalar']);
+        $router->get('/collection-given-paginator', [WidgetController::class, 'collectionGivenPaginator']);
+        $router->get('/paginated-given-array', [WidgetController::class, 'paginatedGivenArray']);
         $router->get('/failing', [WidgetController::class, 'failing']);
     }
 }

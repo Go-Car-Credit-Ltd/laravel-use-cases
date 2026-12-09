@@ -5,8 +5,6 @@ namespace Ylsalame\LaravelUseCases\Http\Controllers;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Resources\Json\JsonResource;
-use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Routing\Controller;
 use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\Log;
@@ -14,11 +12,12 @@ use LogicException;
 use Throwable;
 use Ylsalame\LaravelUseCases\BaseUseCase;
 use Ylsalame\LaravelUseCases\Exceptions\UseCaseExceptionHandler;
+use Ylsalame\LaravelUseCases\Http\Resources\ResourceShaper;
 use Ylsalame\LaravelUseCases\Http\Responses\SuccessResponseHandler;
 
 /**
  * Runs a UseCase for an endpoint: collects the input, validates it with the UseCase's REQUEST,
- * executes it, shapes the result with its RESOURCE and builds the JSON response.
+ * executes it, shapes the result as its RESOURCE_SHAPE declares and builds the JSON response.
  *
  * Each endpoint is a real, typed method that names its UseCase:
  *
@@ -46,19 +45,20 @@ abstract class BaseController extends Controller
 
             $useCase = app()->make($useCaseClass);
 
+            if (! $useCase instanceof BaseUseCase) {
+                throw new LogicException($useCaseClass . ' resolved to ' . get_debug_type($useCase) . ', not a BaseUseCase.');
+            }
+
             if ($useCase->isInternalUseCase()) {
                 throw new LogicException('This UseCase is internal-only and cannot be accessed from an endpoint.');
             }
 
-            // Checked before execute() so a missing Resource can't fail after the UseCase has committed.
-            $resourceClass = $useCase::RESOURCE;
-            if ($resourceClass === null) {
-                throw new LogicException($useCaseClass . ' declares no RESOURCE, so it cannot answer an endpoint.');
-            }
+            // Checked before execute() so a declaration mistake can't surface after a commit.
+            $shape = ResourceShaper::declaredShape($useCaseClass, $useCase::RESOURCE_SHAPE, $useCase::RESOURCE);
 
             $result = $useCase->handleWithoutResource($data);
 
-            $output = $this->shapeWithResource($resourceClass, $useCase::RESOURCE_AS_SINGLE, $result, $request);
+            $output = ResourceShaper::shape($useCaseClass, $shape, $useCase::RESOURCE, $result, $request);
 
             return app()->make(SuccessResponseHandler::class)->handle($output);
         } catch (HttpResponseException $e) {
@@ -91,50 +91,11 @@ abstract class BaseController extends Controller
     }
 
     /**
-     * @param  class-string<JsonResource>  $resourceClass
-     */
-    private function shapeWithResource(string $resourceClass, bool $asSingle, mixed $result, Request $request): mixed
-    {
-        if (! $asSingle && $result instanceof LengthAwarePaginator) {
-            $page = $result->toArray();
-
-            $items = [];
-            foreach ($result->items() as $item) {
-                $items[] = (new $resourceClass($item))->toArray($request);
-            }
-            $page['data'] = $items;
-
-            return $page;
-        }
-
-        if (! $asSingle && $this->isCollection($result)) {
-            return $resourceClass::collection($result);
-        }
-
-        $resource = new $resourceClass($result);
-
-        /** @var mixed $array a Resource subclass may return null from toArray() */
-        $array = $resource->toArray($request);
-
-        return $array === null ? null : $resource;
-    }
-
-    private function isCollection(mixed $result): bool
-    {
-        if (is_array($result)) {
-            return $result === [] || isset($result[0]);
-        }
-
-        return is_object($result) && method_exists($result, 'count');
-    }
-
-    /**
      * @param  array<string, mixed>  $data
      */
     private function handleUseCaseException(Throwable $e, array $data, Request $request): JsonResponse
     {
-        // Same message as before explicit wiring, so log searches and alerts keep matching.
-        Log::error('ExtendableController - unhandled exception', [
+        Log::error('BaseController - unhandled exception', [
             'exception' => $e,
         ]);
 

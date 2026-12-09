@@ -6,17 +6,20 @@ namespace Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases;
 
 use Illuminate\Pagination\LengthAwarePaginator;
 use Ylsalame\LaravelUseCases\BaseUseCase;
+use Ylsalame\LaravelUseCases\Http\Resources\ResourceShape;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\Requests\EmptyRequest;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\Resources\ItemResource;
 
 /**
  * @extends BaseUseCase<LengthAwarePaginator<int, string>>
  */
-class PaginatedUseCase extends BaseUseCase
+final class PaginatedUseCase extends BaseUseCase
 {
-    public const REQUEST = EmptyRequest::class;
+    public const string REQUEST = EmptyRequest::class;
 
-    public const RESOURCE = ItemResource::class;
+    public const string RESOURCE = ItemResource::class;
+
+    public const ResourceShape RESOURCE_SHAPE = ResourceShape::Paginated;
 
     protected function execute(array $data): LengthAwarePaginator
     {

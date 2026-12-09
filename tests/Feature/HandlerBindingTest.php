@@ -19,8 +19,8 @@ class HandlerBindingTest extends TestCase
 {
     public function test_the_package_binds_its_default_handlers(): void
     {
-        $this->assertInstanceOf(PackageExceptionHandler::class, app(UseCaseExceptionHandler::class));
-        $this->assertInstanceOf(JsonSuccessResponseHandler::class, app(SuccessResponseHandler::class));
+        self::assertInstanceOf(PackageExceptionHandler::class, app(UseCaseExceptionHandler::class));
+        self::assertInstanceOf(JsonSuccessResponseHandler::class, app(SuccessResponseHandler::class));
     }
 
     public function test_an_application_binding_replaces_the_exception_handler(): void
@@ -30,7 +30,7 @@ class HandlerBindingTest extends TestCase
         $response = $this->getJson('/failing');
 
         $response->assertStatus(500);
-        $response->assertJsonPath('status', 'failure');
+        $response->assertJsonPath('status', PackageExceptionHandler::STATUS_FAILURE);
         $response->assertJsonPath('recorded', 'the use case failed');
     }
 

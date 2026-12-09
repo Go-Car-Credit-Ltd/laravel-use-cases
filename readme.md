@@ -1,5 +1,7 @@
 # UseCases for Laravel
 
+Requires PHP 8.3+ and Laravel 13.44.1+ (as of December 2026, the first Laravel 13 release with no published security advisory).
+
 ## General Principles
 
 UseCases are single-use, business-logic oriented and self-contained functionality holders. They are intended to provide the **lowest denominator** of a business logic to make system maintenance easy, simple and straight-forward.
@@ -18,12 +20,12 @@ This library abstracts the common parts of that lifecycle and delegates each to 
 
 ## Explicit wiring
 
-Every link in the chain is declared with `::class`. Nothing is inferred from class names, namespaces or folders, and nothing is read from config. Put the classes wherever your project's structure says they belong.
+Every link in the chain is declared. Nothing is inferred from class names, namespaces, folders or the result's runtime type, and nothing is read from config. Put the classes wherever your project's structure says they belong.
 
 - A **controller method** names the UseCase it runs.
-- A **UseCase** names its Form Request (`REQUEST`) and its Resource (`RESOURCE`).
+- A **UseCase** names its Form Request (`REQUEST`), its Resource (`RESOURCE`) and how its result is shaped (`RESOURCE_SHAPE`).
 
-Because every link is a class reference, your IDE can follow it and PHPStan can check it. The package itself passes PHPStan level 9 (with Larastan), and code written against it can too.
+The constants are natively typed, so PHP itself rejects a value of the wrong type, and PHPStan checks that `REQUEST` names a `FormRequest` and `RESOURCE` a `JsonResource`. The package passes PHPStan level 10 with phpstan-strict-rules and Larastan, and code written against it can too.
 
 ## Example
 
@@ -67,15 +69,18 @@ use App\Http\Resources\User\UserResource;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
 use Ylsalame\LaravelUseCases\BaseUseCase;
+use Ylsalame\LaravelUseCases\Http\Resources\ResourceShape;
 
 /**
  * @extends BaseUseCase<Collection<int, User>>
  */
 final class UserIndexUseCase extends BaseUseCase
 {
-    public const REQUEST = UserIndexRequest::class;
+    public const string REQUEST = UserIndexRequest::class;
 
-    public const RESOURCE = UserResource::class;
+    public const string RESOURCE = UserResource::class;
+
+    public const ResourceShape RESOURCE_SHAPE = ResourceShape::Collection;
 
     protected function execute(array $data): Collection
     {
@@ -103,28 +108,39 @@ final class UserIndexRequest extends FormRequest
 }
 ```
 
-`RESOURCE` must be a `JsonResource` subclass, and `REQUEST` a `FormRequest` subclass. PHPStan reports a constant that names anything else.
+PHP requires each overriding constant to state its type (`public const string REQUEST`); leaving it off is a fatal error.
 
 ## UseCase declarations
 
 | Declaration | Default | Meaning |
 |---|---|---|
-| `public const REQUEST` | `null` | The FormRequest whose `rules()` validate `$data`. Required unless the UseCase is internal. |
-| `public const RESOURCE` | `null` | The Resource that shapes the result. Required for an endpoint. Optional for `handle()`, which then returns the raw result. |
-| `public const RESOURCE_AS_SINGLE` | `false` | When `true`, an endpoint puts the whole result in one Resource, even when it is a list, a countable object or a paginator. |
+| `public const ?string REQUEST` | `null` | The FormRequest whose `rules()` validate `$data`. Required unless the UseCase is internal. |
+| `public const ?string RESOURCE` | `null` | The Resource (a `JsonResource`) that shapes the result. Required by every shape except `None`, and must be absent for `None`. |
+| `public const ?ResourceShape RESOURCE_SHAPE` | `null` | How the result becomes output (see below). Required for an endpoint, and for `handle()` when `RESOURCE` is declared. |
 | `protected bool $isInternalUseCase` | `false` | When `true`, the UseCase cannot be run from an endpoint, and may omit `REQUEST`. |
-| `protected bool $autoResource` | `true` | When `false`, `handle()` returns the raw result even when `RESOURCE` is set. |
+| `protected bool $autoResource` | `true` | When `false`, `handle()` returns the raw result even when `RESOURCE` is declared. |
 | `protected bool $transactional` | `true` | See "Transactions" below. |
 
 Declare what `execute()` returns with `@extends BaseUseCase<TResult>`. `handleWithoutResource()` then returns `TResult` to callers, so a UseCase that calls another one gets a typed result.
 
+### Result shapes
+
+| `ResourceShape` | The result must be | Output |
+|---|---|---|
+| `Single` | anything | One `RESOURCE` around the whole result, even when it is a list. |
+| `Collection` | iterable, and not a paginator | One `RESOURCE` per entry. |
+| `Paginated` | an `Illuminate\Pagination\LengthAwarePaginator` | The paginator's page data, with each item in its own `RESOURCE`. |
+| `None` | anything | Nothing: the default success handler answers with an empty JSON object (`{}`). |
+
+A result that doesn't match its declared shape is an error; the shape is never worked out from the result.
+
 ## What `runUseCase()` does
 
 1. Collects the input: the request body, then the route parameters, then the `$context` array the controller passes. Later sources win on a key clash, so a body field can't override a route parameter, and neither can override context the controller supplies.
-2. Refuses an internal UseCase, and a UseCase with no `RESOURCE`. Both are checked before `execute()` runs.
-3. Validates the input with the `REQUEST` rules. Keys the rules don't name are dropped. A failure becomes a 422 response.
+2. Refuses an internal UseCase, and checks that `RESOURCE_SHAPE` is declared and agrees with `RESOURCE`. These checks run before `execute()`, so a declaration mistake can't surface after the UseCase has committed.
+3. Validates the input with the `REQUEST` rules. Keys the rules don't name are dropped. Every field stops at its first failing rule. A failure becomes a 422 response.
 4. Runs `execute()` inside a database transaction (see "Transactions").
-5. Shapes the result with `RESOURCE`: a paginator keeps its page data with each item shaped; a list or countable result becomes a Resource collection; anything else becomes one Resource.
+5. Shapes the result as `RESOURCE_SHAPE` declares.
 6. Builds the response with the bound `SuccessResponseHandler`. Any exception goes to the bound `UseCaseExceptionHandler`.
 
 ### Request data the UseCase needs
@@ -147,11 +163,11 @@ Context is merged last, so a caller can't forge it by sending `client_ip` in the
 When one UseCase needs logic another already holds, call it directly instead of duplicating the logic. For example, a CSV import UseCase can call the single-record create UseCase for each row:
 
 ```php
-$project = $this->projectCreate->handle($row);
+$project = $this->projectCreate->handleWithoutResource($row);
 ```
 
-- `handle($data)` validates with `REQUEST`, runs `execute()` and, when `RESOURCE` is set and `$autoResource` is `true`, returns the Resource's array form.
 - `handleWithoutResource($data)` validates and runs `execute()`, and returns its raw, typed result.
+- `handle($data)` does the same and, when `RESOURCE` is declared and `$autoResource` is `true`, shapes the result exactly as an endpoint would, returning its array form.
 
 Inject the UseCase through the constructor.
 
@@ -171,7 +187,7 @@ Responses are changed by binding an interface in your own service provider. Ther
 $this->app->bind(SuccessResponseHandler::class, MyEnvelopeResponseHandler::class);
 ```
 
-**Error responses.** By default `PackageExceptionHandler` builds a structured JSON error (with debug detail when `app.debug` is on). To replace it, bind your own `UseCaseExceptionHandler`. To adjust it instead, inject `PackageExceptionHandler` into your handler and change the response it returns:
+**Error responses.** By default `PackageExceptionHandler` builds a structured JSON error. Its keys, status value and messages are public constants on the class (`KEY_STATUS`, `STATUS_FAILURE`, `MESSAGE_UNEXPECTED`, ...). Exception detail goes in `errorData` only when `app.debug` is `true`; otherwise it is only logged. To replace the handler, bind your own `UseCaseExceptionHandler`. To adjust it instead, inject `PackageExceptionHandler` into your handler and change the response it returns:
 
 ```php
 final class MyExceptionHandler implements UseCaseExceptionHandler
@@ -209,14 +225,7 @@ $this->app->bind(UseCaseExceptionHandler::class, MyExceptionHandler::class);
 - Use dependency injection for other UseCases when needed.
 - Return the appropriate data type (Model, Collection, array, void) and declare it in `@extends BaseUseCase<...>`.
 
-## Upgrading from the inference-based version
+## Development
 
-This version removes naming-based inference and the config file. Each app needs these changes:
-
-1. **Controllers:** replace the empty controller with one typed method per route, each calling `$this->runUseCase(TheUseCase::class, $request)`. `BaseController` is now abstract and has no `__call`.
-2. **UseCases:** add `REQUEST` and `RESOURCE` constants naming the classes the old naming convention pointed at.
-3. **Resource defaults:** endpoints ending in `Update` or `Delete` used to fall back to `App\Http\Resources\General\NullResource`, `Create` to `General\SingleUuidResource`, and `Dependencies` to `General\DependenciesResource`. Name those classes in `RESOURCE` explicitly. For a former `*Dependencies` UseCase also set `RESOURCE_AS_SINGLE = true`.
-4. **Resources** must extend `JsonResource`.
-5. **Config:** delete `config/laravel-use-cases.php` if you published it. `error_handler_mode`/`error_handler_class`/`error_handler_wrapper_class` and `success_response_handler_class` become interface bindings (see "Changing the responses"). `UseCaseExceptionHandlerWrapper` is gone: decorate `PackageExceptionHandler` instead.
-6. **Custom exception handlers:** `UseCaseExceptionHandler::handle()` now receives `(Throwable $exception, array $data, Request $request)`.
-7. **`require_test_class`** is gone. Enforce test coverage with your test suite instead.
+- `composer test` runs the test suite.
+- `composer analyse` runs PHPStan (level 10, phpstan-strict-rules, Larastan) on `src/` and `tests/`.

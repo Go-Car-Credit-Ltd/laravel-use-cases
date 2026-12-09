@@ -9,7 +9,7 @@ use Ylsalame\LaravelUseCases\Http\Responses\SuccessResponseHandler;
 
 final class EnvelopeSuccessResponseHandler implements SuccessResponseHandler
 {
-    public function handle(mixed $data): JsonResponse
+    public function handle(?array $data): JsonResponse
     {
         return response()->json(['status' => 'success', 'data' => $data]);
     }

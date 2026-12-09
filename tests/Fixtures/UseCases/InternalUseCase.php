@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases;
 
 use Ylsalame\LaravelUseCases\BaseUseCase;
+use Ylsalame\LaravelUseCases\Http\Resources\ResourceShape;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\Resources\PassThroughResource;
 
 /**
@@ -12,9 +13,11 @@ use Ylsalame\LaravelUseCases\Tests\Fixtures\Resources\PassThroughResource;
  *
  * @extends BaseUseCase<array<string, mixed>>
  */
-class InternalUseCase extends BaseUseCase
+final class InternalUseCase extends BaseUseCase
 {
-    public const RESOURCE = PassThroughResource::class;
+    public const string RESOURCE = PassThroughResource::class;
+
+    public const ResourceShape RESOURCE_SHAPE = ResourceShape::Single;
 
     protected bool $isInternalUseCase = true;
 

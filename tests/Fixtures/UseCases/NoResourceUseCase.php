@@ -5,23 +5,24 @@ declare(strict_types=1);
 namespace Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases;
 
 use Ylsalame\LaravelUseCases\BaseUseCase;
+use Ylsalame\LaravelUseCases\Http\Resources\ResourceShape;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\Requests\NameRequest;
+use Ylsalame\LaravelUseCases\Tests\Fixtures\Support\ExecutionRecorder;
 
 /**
- * Declares a REQUEST but no RESOURCE. Records whether execute() ran, so a test can prove an
- * endpoint refuses it before any work is done.
+ * Declares RESOURCE_SHAPE Single but no RESOURCE: an endpoint must refuse it before execute().
  *
  * @extends BaseUseCase<array{executed: true}>
  */
-class NoResourceUseCase extends BaseUseCase
+final class NoResourceUseCase extends BaseUseCase
 {
-    public const REQUEST = NameRequest::class;
+    public const string REQUEST = NameRequest::class;
 
-    public static bool $executed = false;
+    public const ResourceShape RESOURCE_SHAPE = ResourceShape::Single;
 
     protected function execute(array $data): array
     {
-        self::$executed = true;
+        ExecutionRecorder::$executed = true;
 
         return ['executed' => true];
     }
