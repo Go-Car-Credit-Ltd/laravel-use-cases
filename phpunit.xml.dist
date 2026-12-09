@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <phpunit bootstrap="vendor/autoload.php"
          colors="true"
+         requireCoverageMetadata="true"
+         beStrictAboutCoverageMetadata="true"
+         failOnRisky="true"
+         failOnWarning="true"
          beStrictAboutTestsThatDoNotTestAnything="false">
     <testsuites>
         <testsuite name="Laravel UseCases Package Test Suite">

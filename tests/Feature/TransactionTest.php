@@ -6,6 +6,11 @@ namespace Ylsalame\LaravelUseCases\Tests\Feature;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Ylsalame\LaravelUseCases\BaseUseCase;
+use Ylsalame\LaravelUseCases\Providers\LaravelUseCasesServiceProvider;
+use Ylsalame\LaravelUseCases\Support\UseCaseExecutionContext;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\ReadOnlyProbeUseCase;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\TransactionProbeUseCase;
 use Ylsalame\LaravelUseCases\Tests\TestCase;
@@ -13,6 +18,9 @@ use Ylsalame\LaravelUseCases\Tests\TestCase;
 /**
  * The transaction depth execute() runs at.
  */
+#[CoversClass(BaseUseCase::class)]
+#[UsesClass(LaravelUseCasesServiceProvider::class)]
+#[UsesClass(UseCaseExecutionContext::class)]
 class TransactionTest extends TestCase
 {
     public function test_an_outermost_call_runs_inside_one_transaction(): void

@@ -7,8 +7,14 @@ namespace Ylsalame\LaravelUseCases\Tests\Feature;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use LogicException;
-use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\GreetUseCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Ylsalame\LaravelUseCases\BaseUseCase;
+use Ylsalame\LaravelUseCases\Http\Resources\ResourceShaper;
+use Ylsalame\LaravelUseCases\Providers\LaravelUseCasesServiceProvider;
+use Ylsalame\LaravelUseCases\Support\UseCaseExecutionContext;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\Support\ExecutionRecorder;
+use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\GreetUseCase;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\InternalUseCase;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\ListUseCase;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\NoRequestUseCase;
@@ -22,6 +28,10 @@ use Ylsalame\LaravelUseCases\Tests\TestCase;
 /**
  * Calling a UseCase directly, as another UseCase or a job would.
  */
+#[CoversClass(BaseUseCase::class)]
+#[CoversClass(ResourceShaper::class)]
+#[UsesClass(LaravelUseCasesServiceProvider::class)]
+#[UsesClass(UseCaseExecutionContext::class)]
 class HandleTest extends TestCase
 {
     public function test_handle_validates_with_request_and_shapes_with_resource(): void
@@ -97,6 +107,12 @@ class HandleTest extends TestCase
         $this->expectExceptionMessage(NoRequestUseCase::class . ' declares no REQUEST');
 
         (new NoRequestUseCase())->handle(['anything' => 1], new Request());
+    }
+
+    public function test_a_use_case_reports_whether_it_is_internal(): void
+    {
+        self::assertTrue((new InternalUseCase())->isInternalUseCase());
+        self::assertFalse((new GreetUseCase())->isInternalUseCase());
     }
 
     public function test_an_internal_use_case_without_a_request_receives_the_data_unvalidated(): void

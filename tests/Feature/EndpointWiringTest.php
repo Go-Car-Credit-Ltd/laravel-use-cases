@@ -5,14 +5,35 @@ declare(strict_types=1);
 namespace Ylsalame\LaravelUseCases\Tests\Feature;
 
 use Illuminate\Foundation\Application;
+use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use stdClass;
+use Symfony\Component\HttpFoundation\Response;
+use Ylsalame\LaravelUseCases\BaseUseCase;
 use Ylsalame\LaravelUseCases\Exceptions\PackageExceptionHandler;
+use Ylsalame\LaravelUseCases\Http\Controllers\BaseController;
+use Ylsalame\LaravelUseCases\Http\Resources\ResourceShaper;
+use Ylsalame\LaravelUseCases\Http\Responses\JsonSuccessResponseHandler;
+use Ylsalame\LaravelUseCases\Providers\LaravelUseCasesServiceProvider;
+use Ylsalame\LaravelUseCases\Support\UseCaseExecutionContext;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\Support\ExecutionRecorder;
+use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\GreetUseCase;
+use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\ThrowingUseCase;
 use Ylsalame\LaravelUseCases\Tests\TestCase;
 
 /**
  * What an endpoint does with each UseCase declaration and each declared RESOURCE_SHAPE.
  */
+#[CoversClass(BaseController::class)]
+#[CoversClass(ResourceShaper::class)]
+#[UsesClass(LaravelUseCasesServiceProvider::class)]
+#[UsesClass(BaseUseCase::class)]
+#[UsesClass(JsonSuccessResponseHandler::class)]
+#[UsesClass(PackageExceptionHandler::class)]
+#[UsesClass(UseCaseExecutionContext::class)]
 class EndpointWiringTest extends TestCase
 {
     /**
@@ -103,6 +124,26 @@ class EndpointWiringTest extends TestCase
         $response->assertJsonPath('status', PackageExceptionHandler::STATUS_FAILURE);
         $response->assertJsonPath('message', PackageExceptionHandler::MESSAGE_UNEXPECTED);
         $response->assertJsonPath('errorData.msg', 'the use case failed');
+    }
+
+    public function test_an_http_response_exception_passes_through_untouched(): void
+    {
+        ThrowingUseCase::$toThrow = new HttpResponseException(new JsonResponse(['custom' => true], Response::HTTP_I_AM_A_TEAPOT));
+
+        $response = $this->getJson('/throwing');
+
+        $response->assertStatus(Response::HTTP_I_AM_A_TEAPOT);
+        $response->assertExactJson(['custom' => true]);
+    }
+
+    public function test_a_binding_that_resolves_to_something_else_is_refused(): void
+    {
+        app()->bind(GreetUseCase::class, static fn (): stdClass => new stdClass());
+
+        $response = $this->getJson('/greet?name=John');
+
+        $response->assertStatus(Response::HTTP_INTERNAL_SERVER_ERROR);
+        $response->assertJsonPath('errorData.msg', GreetUseCase::class . ' resolved to stdClass, not a BaseUseCase.');
     }
 
     /**

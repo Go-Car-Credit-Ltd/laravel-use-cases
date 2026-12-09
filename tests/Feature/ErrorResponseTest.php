@@ -5,12 +5,25 @@ declare(strict_types=1);
 namespace Ylsalame\LaravelUseCases\Tests\Feature;
 
 use Illuminate\Foundation\Application;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Ylsalame\LaravelUseCases\BaseUseCase;
 use Ylsalame\LaravelUseCases\Exceptions\PackageExceptionHandler;
+use Ylsalame\LaravelUseCases\Http\Controllers\BaseController;
+use Ylsalame\LaravelUseCases\Http\Resources\ResourceShaper;
+use Ylsalame\LaravelUseCases\Providers\LaravelUseCasesServiceProvider;
+use Ylsalame\LaravelUseCases\Support\UseCaseExecutionContext;
 use Ylsalame\LaravelUseCases\Tests\TestCase;
 
 /**
  * The package error response outside debug mode.
  */
+#[CoversClass(PackageExceptionHandler::class)]
+#[UsesClass(LaravelUseCasesServiceProvider::class)]
+#[UsesClass(BaseController::class)]
+#[UsesClass(BaseUseCase::class)]
+#[UsesClass(ResourceShaper::class)]
+#[UsesClass(UseCaseExecutionContext::class)]
 class ErrorResponseTest extends TestCase
 {
     /**

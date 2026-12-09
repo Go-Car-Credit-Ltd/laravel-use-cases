@@ -4,10 +4,17 @@ declare(strict_types=1);
 
 namespace Ylsalame\LaravelUseCases\Tests\Feature;
 
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Ylsalame\LaravelUseCases\BaseUseCase;
 use Ylsalame\LaravelUseCases\Exceptions\PackageExceptionHandler;
 use Ylsalame\LaravelUseCases\Exceptions\UseCaseExceptionHandler;
+use Ylsalame\LaravelUseCases\Http\Controllers\BaseController;
+use Ylsalame\LaravelUseCases\Http\Resources\ResourceShaper;
 use Ylsalame\LaravelUseCases\Http\Responses\JsonSuccessResponseHandler;
 use Ylsalame\LaravelUseCases\Http\Responses\SuccessResponseHandler;
+use Ylsalame\LaravelUseCases\Providers\LaravelUseCasesServiceProvider;
+use Ylsalame\LaravelUseCases\Support\UseCaseExecutionContext;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\Handlers\EnvelopeSuccessResponseHandler;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\Handlers\RecordingExceptionHandler;
 use Ylsalame\LaravelUseCases\Tests\TestCase;
@@ -15,6 +22,12 @@ use Ylsalame\LaravelUseCases\Tests\TestCase;
 /**
  * Response handling is swapped by binding an interface, not by config.
  */
+#[CoversClass(LaravelUseCasesServiceProvider::class)]
+#[UsesClass(BaseController::class)]
+#[UsesClass(BaseUseCase::class)]
+#[UsesClass(PackageExceptionHandler::class)]
+#[UsesClass(ResourceShaper::class)]
+#[UsesClass(UseCaseExecutionContext::class)]
 class HandlerBindingTest extends TestCase
 {
     public function test_the_package_binds_its_default_handlers(): void

@@ -5,6 +5,15 @@ declare(strict_types=1);
 namespace Ylsalame\LaravelUseCases\Tests\Feature;
 
 use Illuminate\Http\Request;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Ylsalame\LaravelUseCases\BaseUseCase;
+use Ylsalame\LaravelUseCases\Exceptions\PackageExceptionHandler;
+use Ylsalame\LaravelUseCases\Http\Controllers\BaseController;
+use Ylsalame\LaravelUseCases\Http\Resources\ResourceShaper;
+use Ylsalame\LaravelUseCases\Http\Responses\JsonSuccessResponseHandler;
+use Ylsalame\LaravelUseCases\Providers\LaravelUseCasesServiceProvider;
+use Ylsalame\LaravelUseCases\Support\UseCaseExecutionContext;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\Controllers\WidgetController;
 use Ylsalame\LaravelUseCases\Tests\TestCase;
 
@@ -12,6 +21,13 @@ use Ylsalame\LaravelUseCases\Tests\TestCase;
  * The end-to-end pipeline: route → controller method → REQUEST → UseCase → RESOURCE → response,
  * wired only by the ::class names the controller and the UseCase declare.
  */
+#[CoversClass(BaseController::class)]
+#[CoversClass(JsonSuccessResponseHandler::class)]
+#[UsesClass(LaravelUseCasesServiceProvider::class)]
+#[UsesClass(BaseUseCase::class)]
+#[UsesClass(PackageExceptionHandler::class)]
+#[UsesClass(ResourceShaper::class)]
+#[UsesClass(UseCaseExecutionContext::class)]
 class UseCasePipelineTest extends TestCase
 {
     public function test_use_case_pipeline_executes_and_transforms_response(): void

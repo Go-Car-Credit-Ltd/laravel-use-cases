@@ -4,6 +4,14 @@ declare(strict_types=1);
 
 namespace Ylsalame\LaravelUseCases\Tests\Feature;
 
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Ylsalame\LaravelUseCases\BaseUseCase;
+use Ylsalame\LaravelUseCases\Http\Controllers\BaseController;
+use Ylsalame\LaravelUseCases\Http\Resources\ResourceShaper;
+use Ylsalame\LaravelUseCases\Http\Responses\JsonSuccessResponseHandler;
+use Ylsalame\LaravelUseCases\Providers\LaravelUseCasesServiceProvider;
+use Ylsalame\LaravelUseCases\Support\UseCaseExecutionContext;
 use Ylsalame\LaravelUseCases\Tests\TestCase;
 
 /**
@@ -19,6 +27,12 @@ use Ylsalame\LaravelUseCases\Tests\TestCase;
  * Context the controller supplies itself (such as the client IP) is merged last, for the same
  * reason: the caller must not be able to forge it.
  */
+#[CoversClass(BaseController::class)]
+#[UsesClass(LaravelUseCasesServiceProvider::class)]
+#[UsesClass(BaseUseCase::class)]
+#[UsesClass(JsonSuccessResponseHandler::class)]
+#[UsesClass(ResourceShaper::class)]
+#[UsesClass(UseCaseExecutionContext::class)]
 class RouteParameterPrecedenceTest extends TestCase
 {
     public function test_a_body_field_cannot_override_a_route_parameter(): void

@@ -7,6 +7,11 @@ namespace Ylsalame\LaravelUseCases\Tests\Feature;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use LogicException;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Ylsalame\LaravelUseCases\BaseUseCase;
+use Ylsalame\LaravelUseCases\Providers\LaravelUseCasesServiceProvider;
+use Ylsalame\LaravelUseCases\Support\UseCaseExecutionContext;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\Requests\NoRulesRequest;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\Requests\StringRulesRequest;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\NoRulesUseCase;
@@ -17,6 +22,9 @@ use Ylsalame\LaravelUseCases\Tests\TestCase;
 /**
  * What the REQUEST's rules() may and may not be.
  */
+#[CoversClass(BaseUseCase::class)]
+#[UsesClass(LaravelUseCasesServiceProvider::class)]
+#[UsesClass(UseCaseExecutionContext::class)]
 class ValidationRulesTest extends TestCase
 {
     public function test_a_rule_object_is_applied(): void

@@ -6,26 +6,35 @@ namespace Ylsalame\LaravelUseCases\Tests\Feature;
 
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
-use Illuminate\Http\Exceptions\HttpResponseException;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
+use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\UsesClass;
 use RuntimeException;
-use stdClass;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Throwable;
+use Ylsalame\LaravelUseCases\BaseUseCase;
 use Ylsalame\LaravelUseCases\Exceptions\PackageExceptionHandler;
-use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\GreetUseCase;
+use Ylsalame\LaravelUseCases\Http\Controllers\BaseController;
+use Ylsalame\LaravelUseCases\Http\Resources\ResourceShaper;
+use Ylsalame\LaravelUseCases\Providers\LaravelUseCasesServiceProvider;
+use Ylsalame\LaravelUseCases\Support\UseCaseExecutionContext;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\ThrowingUseCase;
 use Ylsalame\LaravelUseCases\Tests\TestCase;
 
 /**
  * Each exception type the package handler maps, sent through a real endpoint.
  */
+#[CoversClass(PackageExceptionHandler::class)]
+#[UsesClass(LaravelUseCasesServiceProvider::class)]
+#[UsesClass(BaseController::class)]
+#[UsesClass(BaseUseCase::class)]
+#[UsesClass(ResourceShaper::class)]
+#[UsesClass(UseCaseExecutionContext::class)]
 class ExceptionMappingTest extends TestCase
 {
     /**
@@ -63,27 +72,6 @@ class ExceptionMappingTest extends TestCase
         $requestParameters = $response->json('errorData.requestParameters');
         self::assertIsString($requestParameters);
         self::assertSame(['name' => 'Ann', 'upload' => '<object>'], json_decode($requestParameters, true));
-    }
-
-    public function test_an_http_response_exception_passes_through_untouched(): void
-    {
-        ThrowingUseCase::$toThrow = new HttpResponseException(new JsonResponse(['custom' => true], Response::HTTP_I_AM_A_TEAPOT));
-
-        $response = $this->getJson('/throwing');
-
-        $response->assertStatus(Response::HTTP_I_AM_A_TEAPOT);
-        $response->assertExactJson(['custom' => true]);
-    }
-
-    public function test_a_binding_that_resolves_to_something_else_is_refused(): void
-    {
-        app()->bind(GreetUseCase::class, static fn (): stdClass => new stdClass());
-        config()->set('app.debug', true);
-
-        $response = $this->getJson('/greet?name=John');
-
-        $response->assertStatus(Response::HTTP_INTERNAL_SERVER_ERROR);
-        $response->assertJsonPath('errorData.msg', GreetUseCase::class . ' resolved to stdClass, not a BaseUseCase.');
     }
 
     public function test_a_failure_while_building_the_error_response_returns_the_package_error_code(): void

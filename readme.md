@@ -229,4 +229,5 @@ $this->app->bind(UseCaseExceptionHandler::class, MyExceptionHandler::class);
 
 - `composer test` runs the test suite.
 - `composer coverage` prints line coverage; it needs a coverage driver (PCOV or Xdebug).
+- Every test class declares what it tests with `#[CoversClass]`, and every other package class it runs with `#[UsesClass]`. Coverage counts only what a test declares it covers. `phpunit.xml.dist` fails the run when a test has no `#[CoversClass]` (checked on every run) or runs a package class it doesn't list (checked only when coverage is collected, so run `composer coverage` before pushing).
 - `composer analyse` runs PHPStan (level 10, phpstan-strict-rules, Larastan) on `src/` and `tests/`.
