@@ -2,21 +2,51 @@
 
 namespace Ylsalame\LaravelUseCases;
 
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
-use Ylsalame\LaravelUseCases\Support\ClassInferenceHelper;
+use LogicException;
 use Ylsalame\LaravelUseCases\Support\UseCaseExecutionContext;
 
+/**
+ * TResult is what execute() returns. It is covariant so that any concrete UseCase satisfies
+ * class-string<BaseUseCase<mixed>>, as BaseController::runUseCase() asks.
+ *
+ * @template-covariant TResult
+ */
 abstract class BaseUseCase
 {
+    /**
+     * The FormRequest whose rules validate $data before execute() runs.
+     * Required unless the UseCase is internal ($isInternalUseCase = true).
+     *
+     * @var class-string<FormRequest>|null
+     */
+    public const REQUEST = null;
+
+    /**
+     * The Resource that shapes the result. Required when the UseCase is called from an
+     * endpoint through BaseController::runUseCase(). Optional for handle(): without one,
+     * handle() returns the raw result.
+     *
+     * @var class-string<JsonResource>|null
+     */
+    public const RESOURCE = null;
+
+    /**
+     * When true, BaseController puts the whole result into one RESOURCE instance, even when
+     * the result is a list, a countable object or a paginator. By default those become a
+     * Resource collection.
+     */
+    public const RESOURCE_AS_SINGLE = false;
+
     protected bool $isInternalUseCase = false;
 
     /**
-     * When true, the result of execute() will be transformed
-     * using the inferred Resource class when handle() is used.
-     * Default is true so callers get Resource-shaped data by default.
+     * When true, the result of execute() is transformed with RESOURCE when handle() is used.
      */
     protected bool $autoResource = true;
 
@@ -28,31 +58,29 @@ abstract class BaseUseCase
     protected bool $transactional = true;
 
     /**
-     * Execute the use case with automatic transaction handling, validation
-     * and (optionally) resource transformation.
+     * Execute the use case with transaction handling, validation and (when RESOURCE is set and
+     * $autoResource is true) Resource transformation.
      *
      * @param  array<string, mixed>  $data
+     * @return TResult|mixed
      */
     public function handle(array $data): mixed
     {
         $result = $this->handleWithoutResource($data);
 
-        if (! $this->shouldTransformWithResource()) {
+        if (! $this->shouldTransformWithResource() || static::RESOURCE === null) {
             return $result;
         }
 
-        return $this->transformWithResource($result);
+        return $this->transformWithResource(static::RESOURCE, $result);
     }
 
     /**
-     * Execute the use case with validation and transaction handling,
-     * but without applying any Resource transformation.
-     *
-     * This is primarily intended for internal use (e.g. by the
-     * package BaseController) when the caller wants to control
-     * how Resources are applied.
+     * Execute the use case with validation and transaction handling, without any Resource
+     * transformation. BaseController uses it so it can apply the Resource itself.
      *
      * @param  array<string, mixed>  $data
+     * @return TResult
      */
     public function handleWithoutResource(array $data): mixed
     {
@@ -64,46 +92,45 @@ abstract class BaseUseCase
             return $this->execute($validatedData);
         }
 
-        return DB::transaction(function () use ($validatedData) {
-            return $this->execute($validatedData);
-        });
+        return DB::transaction(fn () => $this->execute($validatedData));
     }
 
     /**
-     * Validate data using the corresponding FormRequest.
+     * Validate data with the rules of the REQUEST FormRequest. Keys the rules do not name are
+     * dropped from the returned array.
      *
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
      */
     protected function validateWithFormRequest(array $data): array
     {
-        $groupAndAction = ClassInferenceHelper::inferGroupAndActionFromUseCase(static::class);
-        $formRequestClass = ClassInferenceHelper::buildFormRequestClass($groupAndAction['group'], $groupAndAction['action']);
+        $formRequestClass = static::REQUEST;
 
-        // Internal UseCases are exempt from needing a FormRequest. When one exists anyway
-        // (e.g. an internal UseCase that also exposes an endpoint), validate as normal.
-        // When none exists, the caller is trusted code — return the data as-is.
-        if ($this->isInternalUseCase && ! class_exists($formRequestClass)) {
-            return $data;
+        // Internal UseCases are exempt from needing a FormRequest. When one is declared anyway,
+        // validate as normal. When none is declared, the caller is trusted code.
+        if ($formRequestClass === null) {
+            if ($this->isInternalUseCase) {
+                return $data;
+            }
+
+            throw new LogicException(
+                static::class . ' declares no REQUEST. Set REQUEST to its FormRequest class, or mark the UseCase internal.'
+            );
         }
 
         Log::info('BaseUseCase - validating with FormRequest: ' . $formRequestClass);
 
-        /** @var \Illuminate\Foundation\Http\FormRequest $formRequest */
         $formRequest = new $formRequestClass();
         $formRequest->merge($data);
 
-        $rules = collect($formRequest->rules())->map(function ($rule) {
-            if (is_string($rule)) {
-                return 'bail|' . $rule;
-            }
-
-            if (is_array($rule)) {
-                return array_merge(['bail'], $rule);
-            }
-
-            return $rule;
-        })->all();
+        $rules = [];
+        foreach ($this->rulesOf($formRequest) as $attribute => $rule) {
+            $rules[$attribute] = match (true) {
+                is_string($rule) => 'bail|' . $rule,
+                is_array($rule) => array_merge(['bail'], $rule),
+                default => $rule,
+            };
+        }
 
         $validator = Validator::make(
             $formRequest->all(),
@@ -116,7 +143,31 @@ abstract class BaseUseCase
             throw new ValidationException($validator);
         }
 
-        return $validator->validated();
+        /** @var array<string, mixed> $validated */
+        $validated = $validator->validated();
+
+        return $validated;
+    }
+
+    /**
+     * rules() is a convention of FormRequest subclasses, not a method of FormRequest itself.
+     *
+     * @return array<string, mixed>
+     */
+    private function rulesOf(FormRequest $formRequest): array
+    {
+        if (! method_exists($formRequest, 'rules')) {
+            throw new LogicException($formRequest::class . ' has no rules() method.');
+        }
+
+        $rules = $formRequest->rules();
+
+        if (! is_array($rules)) {
+            throw new LogicException($formRequest::class . '::rules() must return an array.');
+        }
+
+        /** @var array<string, mixed> $rules */
+        return $rules;
     }
 
     public function isInternalUseCase(): bool
@@ -135,26 +186,16 @@ abstract class BaseUseCase
     }
 
     /**
-     * Apply the inferred Resource class (if available) to the given result
-     * and return the Resource's array representation. If no matching
-     * Resource exists, the original result is returned unchanged.
+     * Apply the Resource to the result and return its array form. When the Resource's toArray()
+     * returns null, the Resource itself is returned.
+     *
+     * @param  class-string<JsonResource>  $resourceClass
      */
-    protected function transformWithResource(mixed $result): mixed
+    protected function transformWithResource(string $resourceClass, mixed $result): mixed
     {
-        $groupAndAction = ClassInferenceHelper::inferGroupAndActionFromUseCase(static::class);
-        $resourceClass = ClassInferenceHelper::buildResourceClass($groupAndAction['group'], $groupAndAction['action']);
-
-        if (! class_exists($resourceClass)) {
-            return $result;
-        }
-
         $resource = new $resourceClass($result);
 
-        if (! method_exists($resource, 'toArray')) {
-            return $resource;
-        }
-
-        /** @var array<string, mixed>|null $array */
+        /** @var mixed $array a Resource subclass may return null from toArray() */
         $array = $resource->toArray(request());
 
         return $array === null ? $resource : $array;
@@ -164,8 +205,7 @@ abstract class BaseUseCase
      * The actual use case logic - to be implemented by concrete classes.
      *
      * @param  array<string, mixed>  $data
-     * @return mixed
+     * @return TResult
      */
     abstract protected function execute(array $data);
 }
-

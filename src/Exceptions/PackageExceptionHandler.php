@@ -2,10 +2,13 @@
 
 namespace Ylsalame\LaravelUseCases\Exceptions;
 
+use Illuminate\Auth\AuthenticationException;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -18,17 +21,18 @@ use Ylsalame\LaravelUseCases\Support\UseCaseExecutionContext;
  */
 class PackageExceptionHandler implements UseCaseExceptionHandler
 {
-    public function handle(Throwable $exception, mixed $data): JsonResponse
+    public function handle(Throwable $exception, array $data, Request $request): JsonResponse
     {
         try {
-            $requestId = request()->header('X-Request-ID') ?? uniqid();
+            $requestId = $this->requestId($request);
             $exceptionCode = $this->getExceptionCode($exception);
 
+            $route = $request->route();
             $routeParameters = [];
             $requestParameters = [];
-            if (request()->route()) {
-                $routeParameters = request()->route()->parameters();
-                $requestParameters = request()->all();
+            if ($route instanceof Route) {
+                $routeParameters = $route->parameters();
+                $requestParameters = $request->all();
             }
 
             foreach ($requestParameters as &$requestParameterValue) {
@@ -36,10 +40,10 @@ class PackageExceptionHandler implements UseCaseExceptionHandler
                     $requestParameterValue = '<object>';
                 }
             }
+            unset($requestParameterValue);
 
-            $stackTrace = $exception->getTrace();
             $formattedTrace = [];
-            foreach ($stackTrace as $key => $stackPoint) {
+            foreach ($exception->getTrace() as $key => $stackPoint) {
                 $trace = "#$key ";
                 $trace .= ($stackPoint['file'] ?? 'unknown file');
                 $trace .= ' ) @LINE ' . ($stackPoint['line'] ?? 'unknown line') . ': ';
@@ -51,9 +55,9 @@ class PackageExceptionHandler implements UseCaseExceptionHandler
             $errorData = [
                 'timestamp' => microtime(true),
                 'environment' => config('app.env'),
-                'routeAction' => Route::currentRouteAction(),
-                'currentUrl' => url()->current(),
-                'requestMethod' => request()->method(),
+                'routeAction' => $route instanceof Route ? $route->getAction('controller') : null,
+                'currentUrl' => $request->url(),
+                'requestMethod' => $request->method(),
                 'exceptionType' => get_class($exception),
                 'msg' => $exception->getMessage(),
                 'line' => $exception->getLine(),
@@ -71,7 +75,7 @@ class PackageExceptionHandler implements UseCaseExceptionHandler
                 if ($errorDataString !== '') {
                     $errorDataString .= ' || ';
                 }
-                $errorDataString .= $key . ': ' . (is_array($value) ? json_encode($value) : $value);
+                $errorDataString .= $key . ': ' . $this->stringify($value);
             }
             Log::error($errorDataString);
 
@@ -93,7 +97,7 @@ class PackageExceptionHandler implements UseCaseExceptionHandler
                 return response()->json($responseData, $exceptionCode, [], JSON_PRETTY_PRINT);
             }
 
-            if ($exception instanceof \Illuminate\Auth\AuthenticationException) {
+            if ($exception instanceof AuthenticationException) {
                 $responseData['message'] = 'unauthorized';
                 return response()->json($responseData, $exceptionCode, [], JSON_PRETTY_PRINT);
             }
@@ -103,7 +107,7 @@ class PackageExceptionHandler implements UseCaseExceptionHandler
                 return response()->json($responseData, $exceptionCode, [], JSON_PRETTY_PRINT);
             }
 
-            if ($exception instanceof \Illuminate\Database\Eloquent\ModelNotFoundException) {
+            if ($exception instanceof ModelNotFoundException) {
                 $responseData['message'] = 'Target record not found';
                 return response()->json($responseData, $exceptionCode, [], JSON_PRETTY_PRINT);
             }
@@ -116,16 +120,35 @@ class PackageExceptionHandler implements UseCaseExceptionHandler
             $responseData['message'] = 'An unexpected error has happened';
             return response()->json($responseData, $exceptionCode, [], JSON_PRETTY_PRINT);
         } catch (\Exception $e) {
-            $requestId = request()->header('X-Request-ID') ?? uniqid();
             return response()->json([
                 'status' => 'failure',
                 'statusCode' => 500,
                 'message' => 'Error code A-0034',
                 'data' => [],
-                'requestId' => $requestId,
+                'requestId' => $this->requestId($request),
                 'errorData' => [$e->getMessage()],
             ], 500, [], JSON_PRETTY_PRINT);
         }
+    }
+
+    private function requestId(Request $request): string
+    {
+        $header = $request->header('X-Request-ID');
+
+        return is_string($header) ? $header : uniqid();
+    }
+
+    private function stringify(mixed $value): string
+    {
+        if (is_array($value)) {
+            return (string) json_encode($value);
+        }
+
+        if (is_scalar($value) || $value === null) {
+            return (string) $value;
+        }
+
+        return get_debug_type($value);
     }
 
     private function getExceptionCode(Throwable $exception): int
@@ -133,12 +156,12 @@ class PackageExceptionHandler implements UseCaseExceptionHandler
         if ($exception instanceof NotFoundHttpException) {
             return 404;
         }
-        if ($exception instanceof \Illuminate\Database\Eloquent\ModelNotFoundException
-            || $exception instanceof \Illuminate\Http\Exceptions\HttpResponseException
+        if ($exception instanceof ModelNotFoundException
+            || $exception instanceof HttpResponseException
             || $exception instanceof ValidationException) {
             return 422;
         }
-        if ($exception instanceof \Illuminate\Auth\AuthenticationException) {
+        if ($exception instanceof AuthenticationException) {
             return 401;
         }
         if ($exception instanceof HttpException) {

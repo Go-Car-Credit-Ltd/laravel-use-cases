@@ -4,277 +4,140 @@ namespace Ylsalame\LaravelUseCases\Http\Controllers;
 
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Routing\Controller;
+use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\Log;
-use RuntimeException;
+use LogicException;
 use Throwable;
 use Ylsalame\LaravelUseCases\BaseUseCase;
-use Ylsalame\LaravelUseCases\Exceptions\PackageExceptionHandler;
 use Ylsalame\LaravelUseCases\Exceptions\UseCaseExceptionHandler;
-use Ylsalame\LaravelUseCases\Exceptions\UseCaseExceptionHandlerWrapper;
 use Ylsalame\LaravelUseCases\Http\Responses\SuccessResponseHandler;
-use Ylsalame\LaravelUseCases\Support\ClassInferenceHelper;
 
-class BaseController extends Controller
+/**
+ * Runs a UseCase for an endpoint: collects the input, validates it with the UseCase's REQUEST,
+ * executes it, shapes the result with its RESOURCE and builds the JSON response.
+ *
+ * Each endpoint is a real, typed method that names its UseCase:
+ *
+ *     public function update(Request $request): JsonResponse
+ *     {
+ *         return $this->runUseCase(WidgetUpdateUseCase::class, $request);
+ *     }
+ */
+abstract class BaseController extends Controller
 {
-    private string $executionGroup;
-
-    private string $executionAction;
-
-    private string $requiredRequestClass;
-
-    private string $requiredUseCaseClass;
-
-    private string $requiredResourceClass;
-
-    private ?string $requiredTestClass = null;
-
-    private mixed $useCaseResult;
-
-    private mixed $resourceOutput;
-
     /**
-     * Magic method handler for all endpoint methods.
-     *
-     * @param  array<mixed>  $parameters
+     * @param  class-string<BaseUseCase<mixed>>  $useCaseClass
+     * @param  array<string, mixed>  $context  Values the controller supplies itself, such as
+     *                                          $request->ip(). Merged last, so they win over body
+     *                                          fields and route parameters of the same name. Like
+     *                                          all input, they reach execute() only when the
+     *                                          REQUEST rules name them.
      */
-    public function __call($method, mixed $parameters): JsonResponse
+    protected function runUseCase(string $useCaseClass, Request $request, array $context = []): JsonResponse
     {
+        $data = [];
+
         try {
-            Log::info('ExtendableController - magic __call for ' . $method);
+            $data = $this->collectInput($request, $context);
 
-            $this->getInferredGroupAndAction();
-            $this->parseAndValidateRequiredFiles();
+            $useCase = app()->make($useCaseClass);
 
-            $this->triggerUseCaseExecution();
-            $this->triggerResourceOutput();
+            if ($useCase->isInternalUseCase()) {
+                throw new LogicException('This UseCase is internal-only and cannot be accessed from an endpoint.');
+            }
 
-            return $this->buildSuccessResponse($this->resourceOutput);
+            // Checked before execute() so a missing Resource can't fail after the UseCase has committed.
+            $resourceClass = $useCase::RESOURCE;
+            if ($resourceClass === null) {
+                throw new LogicException($useCaseClass . ' declares no RESOURCE, so it cannot answer an endpoint.');
+            }
+
+            $result = $useCase->handleWithoutResource($data);
+
+            $output = $this->shapeWithResource($resourceClass, $useCase::RESOURCE_AS_SINGLE, $result, $request);
+
+            return app()->make(SuccessResponseHandler::class)->handle($output);
         } catch (HttpResponseException $e) {
             throw $e;
         } catch (Throwable $e) {
-            return $this->handleUseCaseException($e);
+            return $this->handleUseCaseException($e, $data, $request);
         }
     }
 
     /**
-     * Handle UseCase exceptions using the configured error handler.
+     * Route parameters are merged after the body, so a path segment always wins over a body
+     * field of the same name: POST /widgets/{id} carrying {"id": "other"} must act on the URL's
+     * record, or anything keyed on the URL (logging, auditing, authorisation) is bypassable.
+     * Controller context is merged last of all.
+     *
+     * @param  array<string, mixed>  $context
+     * @return array<string, mixed>
      */
-    private function handleUseCaseException(Throwable $e): JsonResponse
+    private function collectInput(Request $request, array $context): array
     {
+        $route = $request->route();
+
+        /** @var array<string, mixed> $body */
+        $body = $request->all();
+
+        /** @var array<string, mixed> $routeParameters */
+        $routeParameters = $route instanceof Route ? $route->parameters() : [];
+
+        return array_merge($body, $routeParameters, $context);
+    }
+
+    /**
+     * @param  class-string<JsonResource>  $resourceClass
+     */
+    private function shapeWithResource(string $resourceClass, bool $asSingle, mixed $result, Request $request): mixed
+    {
+        if (! $asSingle && $result instanceof LengthAwarePaginator) {
+            $page = $result->toArray();
+
+            $items = [];
+            foreach ($result->items() as $item) {
+                $items[] = (new $resourceClass($item))->toArray($request);
+            }
+            $page['data'] = $items;
+
+            return $page;
+        }
+
+        if (! $asSingle && $this->isCollection($result)) {
+            return $resourceClass::collection($result);
+        }
+
+        $resource = new $resourceClass($result);
+
+        /** @var mixed $array a Resource subclass may return null from toArray() */
+        $array = $resource->toArray($request);
+
+        return $array === null ? null : $resource;
+    }
+
+    private function isCollection(mixed $result): bool
+    {
+        if (is_array($result)) {
+            return $result === [] || isset($result[0]);
+        }
+
+        return is_object($result) && method_exists($result, 'count');
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function handleUseCaseException(Throwable $e, array $data, Request $request): JsonResponse
+    {
+        // Same message as before explicit wiring, so log searches and alerts keep matching.
         Log::error('ExtendableController - unhandled exception', [
             'exception' => $e,
         ]);
 
-        // Route parameters LAST — see the note on the same merge in triggerUseCaseExecution().
-        // The error report must name the same record the use case acted on.
-        $data = array_merge(
-            request()->all(),
-            request()->route()?->parameters() ?? []
-        );
-
-        $mode = config('laravel-use-cases.error_handler_mode', 'package');
-
-        if ($mode === 'custom') {
-            $handlerClass = config('laravel-use-cases.error_handler_class');
-            if ($handlerClass && class_exists($handlerClass)) {
-                $handler = app()->make($handlerClass);
-                if ($handler instanceof UseCaseExceptionHandler) {
-                    return $handler->handle($e, $data);
-                }
-            }
-            // Fallback to package handler if custom is misconfigured
-        }
-
-        $packageHandler = app()->make(PackageExceptionHandler::class);
-        $response = $packageHandler->handle($e, $data);
-
-        if ($mode === 'wrapper') {
-            $wrapperClass = config('laravel-use-cases.error_handler_wrapper_class');
-            if ($wrapperClass && class_exists($wrapperClass)) {
-                $wrapper = app()->make($wrapperClass);
-                if ($wrapper instanceof UseCaseExceptionHandlerWrapper) {
-                    return $wrapper->handle($response, $e, $data);
-                }
-            }
-        }
-
-        return $response;
-    }
-
-    public function getInferredGroupAndAction(): void
-    {
-        Log::info('ExtendableController - getInferredGroupAndAction');
-
-        $groupAndAction = ClassInferenceHelper::inferGroupAndActionFromRoute();
-
-        $this->executionGroup = $groupAndAction['group'];
-        $this->executionAction = $groupAndAction['action'];
-
-        Log::info('ExtendableController - inferred', [
-            'group' => $this->executionGroup,
-            'action' => $this->executionAction,
-        ]);
-    }
-
-    private function parseAndValidateRequiredFiles(): void
-    {
-        Log::info('ExtendableController - parseAndValidateRequiredFiles');
-
-        $this->requiredRequestClass = ClassInferenceHelper::buildFormRequestClass(
-            $this->executionGroup,
-            $this->executionAction
-        );
-        $this->requiredUseCaseClass = ClassInferenceHelper::buildUseCaseClass(
-            $this->executionGroup,
-            $this->executionAction
-        );
-        $this->requiredResourceClass = ClassInferenceHelper::buildResourceClass(
-            $this->executionGroup,
-            $this->executionAction
-        );
-
-        if (config('laravel-use-cases.require_test_class')) {
-            $rootNamespace = config('laravel-use-cases.root_namespace', 'App');
-            $this->requiredTestClass = $rootNamespace . '\\Tests\\Feature\\' . $this->executionGroup . '\\' . $this->executionAction . 'Test';
-        }
-
-        $requiredClasses = [
-            'Request' => $this->requiredRequestClass,
-            'UseCase' => $this->requiredUseCaseClass,
-            'Resource' => $this->requiredResourceClass,
-        ];
-
-        if ($this->requiredTestClass !== null) {
-            $requiredClasses['Test'] = $this->requiredTestClass;
-        }
-
-        foreach ($requiredClasses as $type => $requiredClass) {
-            $filePath = ClassInferenceHelper::classNameToFilePath($requiredClass);
-
-            if (! file_exists($filePath)) {
-                throw new RuntimeException(
-                    'ExtendableController error: ' . $type . ' file does not exist at ' . $filePath
-                );
-            }
-
-            if (! class_exists($requiredClass)) {
-                throw new RuntimeException(
-                    'ExtendableController error: ' . $type . ' class ' . $requiredClass . ' cannot be loaded'
-                );
-            }
-        }
-    }
-
-    private function triggerUseCaseExecution(): void
-    {
-        Log::info('ExtendableController - triggerUseCaseExecution');
-
-        $useCase = app()->make($this->requiredUseCaseClass);
-
-        if (! $useCase instanceof BaseUseCase) {
-            throw new RuntimeException('Resolved use case does not extend BaseUseCase: ' . $this->requiredUseCaseClass);
-        }
-
-        // Route parameters are merged LAST, so a path segment always wins over a body
-        // field of the same name.
-        //
-        // With the body last, POST /widgets/{id} carrying {"id": "other"} in its payload
-        // silently acted on "other": the URL became decorative. Any endpoint whose route
-        // parameter identifies a record was affected, and anything keyed on the URL —
-        // logging, auditing, authorisation — was bypassable by the caller.
-        //
-        // A path segment identifies the resource being addressed. A consumer that needs
-        // a body value to win should name that field differently.
-        $parameters = array_merge(
-            request()->all(),
-            request()->route()?->parameters() ?? []
-        );
-
-        if ($useCase->isInternalUseCase()) {
-            throw new RuntimeException('This UseCase is internal-only and cannot be accessed from an endpoint.');
-        }
-
-        // Controllers using this base class are responsible for applying
-        // the appropriate Resource, so we explicitly avoid any automatic
-        // Resource transformation here.
-        $this->useCaseResult = $useCase->handleWithoutResource($parameters);
-    }
-
-    private function triggerResourceOutput(): void
-    {
-        Log::info('ExtendableController - triggerResourceOutput');
-
-        $isCollection = false;
-        $isPaginated = false;
-
-        if (! $this->isDependencyMethod()) {
-            if ($this->useCaseResult instanceof \Illuminate\Pagination\LengthAwarePaginator) {
-                $isPaginated = true;
-                $isCollection = true;
-            } elseif (is_array($this->useCaseResult) && (empty($this->useCaseResult) || isset($this->useCaseResult[0]))) {
-                $isCollection = true;
-            } elseif (is_object($this->useCaseResult) && method_exists($this->useCaseResult, 'count')) {
-                $isCollection = true;
-            }
-        }
-
-        if ($isCollection) {
-            if ($isPaginated) {
-                /** @var \Illuminate\Pagination\LengthAwarePaginator<int, mixed> $paginator */
-                $paginator = $this->useCaseResult;
-                $paginatorArray = $paginator->toArray();
-
-                $transformedItems = [];
-                foreach ($paginator->items() as $item) {
-                    $resource = new $this->requiredResourceClass($item);
-                    if (method_exists($resource, 'toArray')) {
-                        $transformedItems[] = $resource->toArray(request());
-                    } else {
-                        $transformedItems[] = $resource;
-                    }
-                }
-
-                $paginatorArray['data'] = $transformedItems;
-
-                $this->resourceOutput = $paginatorArray;
-            } else {
-                if (class_exists($this->requiredResourceClass) && method_exists($this->requiredResourceClass, 'collection')) {
-                    $this->resourceOutput = $this->requiredResourceClass::collection($this->useCaseResult);
-                } else {
-                    throw new RuntimeException('Resource class does not exist or does not have collection method: ' . $this->requiredResourceClass);
-                }
-            }
-        } else {
-            $resource = new $this->requiredResourceClass($this->useCaseResult);
-
-            if (! method_exists($resource, 'toArray')) {
-                throw new RuntimeException('Resource does not have toArray method: ' . $this->requiredResourceClass);
-            }
-
-            $tempArray = $resource->toArray(request());
-
-            $this->resourceOutput = $tempArray === null ? null : $resource;
-        }
-    }
-
-    protected function buildSuccessResponse(mixed $data): JsonResponse
-    {
-        $handlerClass = config('laravel-use-cases.success_response_handler_class');
-
-        if ($handlerClass && class_exists($handlerClass)) {
-            $handler = app()->make($handlerClass);
-            if ($handler instanceof SuccessResponseHandler) {
-                return $handler->handle($data);
-            }
-        }
-
-        return response()->json($data);
-    }
-
-    private function isDependencyMethod(): bool
-    {
-        return str_ends_with($this->executionAction, 'Dependencies');
+        return app()->make(UseCaseExceptionHandler::class)->handle($e, $data, $request);
     }
 }
-

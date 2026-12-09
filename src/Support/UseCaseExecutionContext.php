@@ -4,6 +4,7 @@ namespace Ylsalame\LaravelUseCases\Support;
 
 class UseCaseExecutionContext
 {
+    /** @var list<array{useCase: string, parameters: mixed, timestamp: float}> */
     private static array $executions = [];
 
     public static function clear(): void
@@ -11,6 +12,9 @@ class UseCaseExecutionContext
         self::$executions = [];
     }
 
+    /**
+     * @param  array<string, mixed>  $parameters
+     */
     public static function add(string $useCaseClass, array $parameters): void
     {
         self::$executions[] = [
@@ -20,6 +24,9 @@ class UseCaseExecutionContext
         ];
     }
 
+    /**
+     * @return list<array{useCase: string, parameters: mixed, timestamp: float}>
+     */
     public static function all(): array
     {
         return self::$executions;
@@ -42,4 +49,3 @@ class UseCaseExecutionContext
         return $value;
     }
 }
-

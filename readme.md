@@ -1,139 +1,100 @@
-# App\UseCases Rules
+# UseCases for Laravel
 
 ## General Principles
 
-UseCases are single-use, business-logic oriented and self-contained functionality holders. They are intended to provide the **lowest denominator** of a business logic to make system maintenance easy, simple and straight-forward
+UseCases are single-use, business-logic oriented and self-contained functionality holders. They are intended to provide the **lowest denominator** of a business logic to make system maintenance easy, simple and straight-forward.
 
 ## Request lifecycle
 
-Using Laravel you would normally have an endpoint that when hit, triggers a Controller that then distributes the workload of validation, UI management, bussiness rules, error handling and response structure.
+Using Laravel you would normally have an endpoint that when hit, triggers a Controller that then distributes the workload of validation, UI management, business rules, error handling and response structure.
 
-What this library aims to do is to simplify this lifecycle by abstracting the most common elements of it and delegating them to their responsible classes albeit automatically. It aims to make things as DRY and simple as possible.
+This library abstracts the common parts of that lifecycle and delegates each to its responsible class:
 
-## Folder+File Structure
-
-UseCases are stored in `/app/UseCases/` under folders that group their target/entity
-eg.: `Webhooks/`, `Events/`, `Project/`, `Model/`, etc.
-
-A UseCase file/class should be named after their object+action
-
-- File naming: `{object}{action}UseCase.php` (e.g., `ProjectCreateUseCase.php`)
-- Class naming: `{object}{action}UseCase` (e.g., `ProjectCreateUseCase`)
-
-The naming convention plays a part into the automation of the file structure and associated responsabilities.
-
-So we have:
-- Endpoint management (Route)
-- Entry point (Controller)
+- Endpoint (Route)
+- Entry point (Controller method)
 - Validation (Form Request)
-- Business Rules (Use Case)
+- Business rules (Use Case)
 - Output formatting (Resource)
 
-This should translate into:
-- /routes/api.php
-- /app/Http/Controllers/ExampleController.php
-- /app/Requests/Example/ExamplePingRequest.php
-- /app/UseCases/Example/ExamplePingUseCase.php
-- /app/Resources/Example/ExamplePingResource.php
+## Explicit wiring
 
-When a Controller is located in a subdirectory then the other files are expected to be located int he same structre in their respective parent folders.
-eg.:
-- /routes/api.php
-- /app/Http/Controllers/Api/v1/ProjectController.php
-- /app/Requests/Api/v1/Project/ProjectDeleteRequest.php
-- /app/UseCases/Api/v1/Project/ProjectDeleteUseCase.php
-- /app/Resources/Api/v1/Project/ProjectDeleteResource.php
+Every link in the chain is declared with `::class`. Nothing is inferred from class names, namespaces or folders, and nothing is read from config. Put the classes wherever your project's structure says they belong.
 
+- A **controller method** names the UseCase it runs.
+- A **UseCase** names its Form Request (`REQUEST`) and its Resource (`RESOURCE`).
 
-If you mix different types of controllers (web, api, domain-based) you need to make sure that they obey the same folder structure that the Controllers have.
+Because every link is a class reference, your IDE can follow it and PHPStan can check it. The package itself passes PHPStan level 9 (with Larastan), and code written against it can too.
 
+## Example
 
-## Clean code and DRY implementation
+Fetching a list of users.
 
-DRY Implementation allows us to avoid having to rewrite multiple parts of our code. If you adhere to the naming conventions the non-bussiness logic is taken care of for you.
+`routes/api.php`:
 
-In the Route you will do the same thing you always did before. Asign a controller+method to an endpoint.
-
-In a UseCase you will:
-- extend the BaseUseCase from this package
-- not have to use transactions since they are built in
-- not have to validate the data since the Form Request is triggered before the Use Case is
-- not have to call the Resource to format the response since anything you return from the Use Case is piped into the Resource already
-
-Read-only UseCases may opt out of the transaction with `protected bool $transactional = false;`. When such a UseCase is the outermost call, `execute()` runs with no database transaction (no `BEGIN` or `COMMIT`), so its SELECTs can use a read connection. Called from inside another UseCase's transaction, it joins that transaction as before. Only use it for UseCases that never write: outside a transaction nothing is rolled back, and `DB::afterCommit()` callbacks, dispatched jobs and events run at once.
-
-In a Controller you will:
-- extend the BaseController from this package
-- not have to add any code to it
--- the Use Case will be called based on the naming conventions
--- the data sent from the endpoint URL will be appeneded to the data sent to the Use Case
--- the Form Request will be triggered passing the data collated for the request
-
-
-## Example Code
-
-With the premise that I want to fetch the list of Users from an application:
-
-The /routes/api.php routes file:
 ```php
-<?php
-
-use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\UserController;
+use Illuminate\Support\Facades\Route;
 
-Route::prefix('/user')
-    ->controller(UserController::class)
-    ->group(function () {
-        Route::get('/', 'index')->name('user.index');
-    });
+Route::get('/user', [UserController::class, 'index'])->name('user.index');
 ```
 
-The /app/Http/Controllers/UserController.php file:
-```php
-<?php
+`app/Http/Controllers/UserController.php`:
 
+```php
 namespace App\Http\Controllers;
 
-use Ylsalame\LaravelUseCases\BaseController;
+use App\UseCases\User\UserIndexUseCase;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Ylsalame\LaravelUseCases\Http\Controllers\BaseController;
 
-class ExampleController extends BaseController
+final class UserController extends BaseController
 {
-    //empty
-}
-```
-
-The /app/UseCases/User/UserIndexUseCase.php file:
-```php
-<?php
-
-namespace App\UseCases\User;
-
-use App\Models\Project;
-use Ylsalame\LaravelUseCases\BaseUseCase;
-
-class UserIndexUseCase extends BaseUseCase
-{
-    protected function execute(array $data): Project
+    public function index(Request $request): JsonResponse
     {
-        $users = Users::get();
-
-        return $users;
+        return $this->runUseCase(UserIndexUseCase::class, $request);
     }
 }
 ```
 
-The /app/Requests/User/UserIndexRequest.php file:
-```php
-<?php
+`app/UseCases/User/UserIndexUseCase.php`:
 
+```php
+namespace App\UseCases\User;
+
+use App\Http\Requests\User\UserIndexRequest;
+use App\Http\Resources\User\UserResource;
+use App\Models\User;
+use Illuminate\Database\Eloquent\Collection;
+use Ylsalame\LaravelUseCases\BaseUseCase;
+
+/**
+ * @extends BaseUseCase<Collection<int, User>>
+ */
+final class UserIndexUseCase extends BaseUseCase
+{
+    public const REQUEST = UserIndexRequest::class;
+
+    public const RESOURCE = UserResource::class;
+
+    protected function execute(array $data): Collection
+    {
+        return User::query()->get();
+    }
+}
+```
+
+`app/Http/Requests/User/UserIndexRequest.php`:
+
+```php
 namespace App\Http\Requests\User;
 
-use App\Http\Requests\AbstractRequest;
+use Illuminate\Foundation\Http\FormRequest;
 
-class UserIndexRequest extends AbstractRequest
+final class UserIndexRequest extends FormRequest
 {
     /**
-     * @return array<string, array<int, \Illuminate\Contracts\Validation\ValidationRule|string>>
+     * @return array<string, list<string>>
      */
     public function rules(): array
     {
@@ -142,46 +103,120 @@ class UserIndexRequest extends AbstractRequest
 }
 ```
 
+`RESOURCE` must be a `JsonResource` subclass, and `REQUEST` a `FormRequest` subclass. PHPStan reports a constant that names anything else.
 
+## UseCase declarations
 
+| Declaration | Default | Meaning |
+|---|---|---|
+| `public const REQUEST` | `null` | The FormRequest whose `rules()` validate `$data`. Required unless the UseCase is internal. |
+| `public const RESOURCE` | `null` | The Resource that shapes the result. Required for an endpoint. Optional for `handle()`, which then returns the raw result. |
+| `public const RESOURCE_AS_SINGLE` | `false` | When `true`, an endpoint puts the whole result in one Resource, even when it is a list, a countable object or a paginator. |
+| `protected bool $isInternalUseCase` | `false` | When `true`, the UseCase cannot be run from an endpoint, and may omit `REQUEST`. |
+| `protected bool $autoResource` | `true` | When `false`, `handle()` returns the raw result even when `RESOURCE` is set. |
+| `protected bool $transactional` | `true` | See "Transactions" below. |
 
+Declare what `execute()` returns with `@extends BaseUseCase<TResult>`. `handleWithoutResource()` then returns `TResult` to callers, so a UseCase that calls another one gets a typed result.
 
+## What `runUseCase()` does
 
-- When a UseCase already contains logic that another UseCase needs to function properly, then a UseCase can call another one and use its raw output for its logic. eg.: UseCase 1 inserts a single Project - UseCase 2 needs to insert a list of Projects from a CSV - UseCase 2 processes the file but uses UseCase 1 to trigger the inserting of Projects instead of duplicating code and logic.
+1. Collects the input: the request body, then the route parameters, then the `$context` array the controller passes. Later sources win on a key clash, so a body field can't override a route parameter, and neither can override context the controller supplies.
+2. Refuses an internal UseCase, and a UseCase with no `RESOURCE`. Both are checked before `execute()` runs.
+3. Validates the input with the `REQUEST` rules. Keys the rules don't name are dropped. A failure becomes a 422 response.
+4. Runs `execute()` inside a database transaction (see "Transactions").
+5. Shapes the result with `RESOURCE`: a paginator keeps its page data with each item shaped; a list or countable result becomes a Resource collection; anything else becomes one Resource.
+6. Builds the response with the bound `SuccessResponseHandler`. Any exception goes to the bound `UseCaseExceptionHandler`.
 
-## File Structure
-- UseCases are stored in `/app/UseCases/` under folders that group their target/entity
-- Examples: `Webhooks/`, `Events/`, `Project/`, `Model/`, etc.
-- File naming: `{object}{action}UseCase.php` (e.g., `ProjectCreateUseCase.php`)
-- Class naming: `{object}{action}UseCase` (e.g., `ProjectCreateUseCase`)
+### Request data the UseCase needs
 
-## Method Implementation
-- UseCases should have only one method: `execute(array $data)`
-- The `execute` method should **NOT** have a doc block as the UseCase name should be self-explanatory
-- UseCases should **NOT** receive single named parameters - always receive only one parameter: `array $data`
-- Any parameters needed in the UseCase should be included in the `$data` array
-- Access data using array keys: `$data['project_uuid']`, `$data['name']`, etc.
-- Data is validated before the UseCase is triggered via FormRequest inferrence
+The UseCase only sees `$data`. When it needs something from the HTTP request itself, such as the client IP, the controller passes it as context, and the FormRequest's rules name it:
 
-## Naming Conventions
-- **Preset methods** (use standard names): `index`, `show`, `create`, `update`, `destroy`, `dependencies`, `reorder`
-- **Custom methods** (use verb+object pattern): `getAdditionalRecords`, `deleteAssociatedData`, `moveLines`
+```php
+public function store(Request $request): JsonResponse
+{
+    return $this->runUseCase(OrderStoreUseCase::class, $request, [
+        'client_ip' => $request->ip(),
+    ]);
+}
+```
 
-## Model Access Patterns
-- Use `Project::findByUuid($uuid)` for models that don't require scoping (do not have a trait called HasFrom{Object}Scope)
-- Always handle the case where models might not exist and raise errors when needed
-- Do **NOT** use try/catch blocks since this is already done in the logic on ExtendableController
+Context is merged last, so a caller can't forge it by sending `client_ip` in the body.
 
-## Call workflow
-- When a Use Case is called, it uses the `{UseCase}->handle($data)` method. This method triggers the validation that the UseCase has a Form Request, Feature Test, and Resource. If one of these files do not exist and are not correctly coded then the Use Case will trigger a 500 error and log the issue
-- If all files are correctly verified, the code will:
--- collate all URL, Query and Route parameters and retain them
--- execute the Form Request with the collated data and retain the validated data returned from it
--- call the Use Case using the validated data from the Form Request and retain the output returned from it
--- call the Resource using the Use Case output and retain the output returned from it
--- build a Response using the Resource output and return it in the endpoint
+## Calling a UseCase from code
 
-## Best Practices
-- Keep UseCases focused on a single responsibility
-- Use dependency injection for other UseCases when needed
-- Return the appropriate data type (Model, Collection, array, void)
+When one UseCase needs logic another already holds, call it directly instead of duplicating the logic. For example, a CSV import UseCase can call the single-record create UseCase for each row:
+
+```php
+$project = $this->projectCreate->handle($row);
+```
+
+- `handle($data)` validates with `REQUEST`, runs `execute()` and, when `RESOURCE` is set and `$autoResource` is `true`, returns the Resource's array form.
+- `handleWithoutResource($data)` validates and runs `execute()`, and returns its raw, typed result.
+
+Inject the UseCase through the constructor.
+
+## Transactions
+
+You don't open transactions yourself: `execute()` runs inside one. Called from inside another UseCase's transaction, it joins that transaction.
+
+Read-only UseCases may opt out with `protected bool $transactional = false;`. When such a UseCase is the outermost call, `execute()` runs with no database transaction (no `BEGIN` or `COMMIT`), so its SELECTs can use a read connection. Called from inside another UseCase's transaction, it joins that transaction as before. Only use it for UseCases that never write: outside a transaction nothing is rolled back, and `DB::afterCommit()` callbacks, dispatched jobs and events run at once.
+
+## Changing the responses
+
+Responses are changed by binding an interface in your own service provider. There is no config file.
+
+**Success responses.** By default the shaped result is the unwrapped JSON body. To wrap it:
+
+```php
+$this->app->bind(SuccessResponseHandler::class, MyEnvelopeResponseHandler::class);
+```
+
+**Error responses.** By default `PackageExceptionHandler` builds a structured JSON error (with debug detail when `app.debug` is on). To replace it, bind your own `UseCaseExceptionHandler`. To adjust it instead, inject `PackageExceptionHandler` into your handler and change the response it returns:
+
+```php
+final class MyExceptionHandler implements UseCaseExceptionHandler
+{
+    public function __construct(private readonly PackageExceptionHandler $package)
+    {
+    }
+
+    public function handle(Throwable $exception, array $data, Request $request): JsonResponse
+    {
+        $response = $this->package->handle($exception, $data, $request);
+        // ...adjust $response...
+        return $response;
+    }
+}
+
+$this->app->bind(UseCaseExceptionHandler::class, MyExceptionHandler::class);
+```
+
+## Method implementation
+
+- A UseCase has one method: `execute(array $data)`.
+- UseCases do **NOT** receive single named parameters; everything comes in `$data`.
+- Access data by key: `$data['project_uuid']`, `$data['name']`.
+- Don't wrap logic in try/catch to build error responses: `runUseCase()` already hands every exception to the exception handler.
+
+## Model access patterns
+
+- Use `Project::findByUuid($uuid)` for models that don't require scoping (do not have a trait called HasFrom{Object}Scope).
+- Always handle the case where models might not exist and raise errors when needed.
+
+## Best practices
+
+- Keep UseCases focused on a single responsibility.
+- Use dependency injection for other UseCases when needed.
+- Return the appropriate data type (Model, Collection, array, void) and declare it in `@extends BaseUseCase<...>`.
+
+## Upgrading from the inference-based version
+
+This version removes naming-based inference and the config file. Each app needs these changes:
+
+1. **Controllers:** replace the empty controller with one typed method per route, each calling `$this->runUseCase(TheUseCase::class, $request)`. `BaseController` is now abstract and has no `__call`.
+2. **UseCases:** add `REQUEST` and `RESOURCE` constants naming the classes the old naming convention pointed at.
+3. **Resource defaults:** endpoints ending in `Update` or `Delete` used to fall back to `App\Http\Resources\General\NullResource`, `Create` to `General\SingleUuidResource`, and `Dependencies` to `General\DependenciesResource`. Name those classes in `RESOURCE` explicitly. For a former `*Dependencies` UseCase also set `RESOURCE_AS_SINGLE = true`.
+4. **Resources** must extend `JsonResource`.
+5. **Config:** delete `config/laravel-use-cases.php` if you published it. `error_handler_mode`/`error_handler_class`/`error_handler_wrapper_class` and `success_response_handler_class` become interface bindings (see "Changing the responses"). `UseCaseExceptionHandlerWrapper` is gone: decorate `PackageExceptionHandler` instead.
+6. **Custom exception handlers:** `UseCaseExceptionHandler::handle()` now receives `(Throwable $exception, array $data, Request $request)`.
+7. **`require_test_class`** is gone. Enforce test coverage with your test suite instead.
