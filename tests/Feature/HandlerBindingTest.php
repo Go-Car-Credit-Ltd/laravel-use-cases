@@ -10,7 +10,9 @@ use Ylsalame\LaravelUseCases\BaseUseCase;
 use Ylsalame\LaravelUseCases\Exceptions\PackageExceptionHandler;
 use Ylsalame\LaravelUseCases\Exceptions\UseCaseExceptionHandler;
 use Ylsalame\LaravelUseCases\Http\Controllers\BaseController;
+use Ylsalame\LaravelUseCases\Http\Requests\UseCaseRequest;
 use Ylsalame\LaravelUseCases\Http\Resources\ResourceShaper;
+use Ylsalame\LaravelUseCases\Http\Responses\ErrorResponseBody;
 use Ylsalame\LaravelUseCases\Http\Responses\JsonSuccessResponseHandler;
 use Ylsalame\LaravelUseCases\Http\Responses\SuccessResponseHandler;
 use Ylsalame\LaravelUseCases\Providers\LaravelUseCasesServiceProvider;
@@ -28,6 +30,8 @@ use Ylsalame\LaravelUseCases\Tests\TestCase;
 #[UsesClass(PackageExceptionHandler::class)]
 #[UsesClass(ResourceShaper::class)]
 #[UsesClass(UseCaseExecutionContext::class)]
+#[UsesClass(ErrorResponseBody::class)]
+#[UsesClass(UseCaseRequest::class)]
 class HandlerBindingTest extends TestCase
 {
     public function test_the_package_binds_its_default_handlers(): void
@@ -43,7 +47,7 @@ class HandlerBindingTest extends TestCase
         $response = $this->getJson('/failing');
 
         $response->assertStatus(500);
-        $response->assertJsonPath('status', PackageExceptionHandler::STATUS_FAILURE);
+        $response->assertJsonPath('status', ErrorResponseBody::STATUS_FAILURE);
         $response->assertJsonPath('recorded', 'the use case failed');
     }
 

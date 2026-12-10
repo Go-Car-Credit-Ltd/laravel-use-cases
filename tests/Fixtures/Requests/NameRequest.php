@@ -4,15 +4,10 @@ declare(strict_types=1);
 
 namespace Ylsalame\LaravelUseCases\Tests\Fixtures\Requests;
 
-use Illuminate\Foundation\Http\FormRequest;
+use Ylsalame\LaravelUseCases\Http\Requests\UseCaseRequest;
 
-class NameRequest extends FormRequest
+class NameRequest extends UseCaseRequest
 {
-    public function authorize(): bool
-    {
-        return true;
-    }
-
     /**
      * "name" uses array-form rules and "nickname" string-form rules, so both get tested.
      *

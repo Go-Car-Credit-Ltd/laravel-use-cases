@@ -5,16 +5,14 @@ declare(strict_types=1);
 namespace Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases;
 
 use Ylsalame\LaravelUseCases\BaseUseCase;
-use Ylsalame\LaravelUseCases\Tests\Fixtures\Requests\NoRulesRequest;
+use Ylsalame\LaravelUseCases\Tests\Fixtures\Requests\StrictRequest;
 
 /**
- * Declares a FormRequest that has no rules() method.
- *
  * @extends BaseUseCase<array<string, mixed>>
  */
-final class NoRulesUseCase extends BaseUseCase
+final class StrictUseCase extends BaseUseCase
 {
-    public const string REQUEST = NoRulesRequest::class;
+    public const string REQUEST = StrictRequest::class;
 
     protected function execute(array $data): array
     {

@@ -56,7 +56,7 @@ abstract class BaseController extends Controller
             // Checked before execute() so a declaration mistake can't surface after a commit.
             $shape = ResourceShaper::declaredShape($useCaseClass, $useCase::RESOURCE_SHAPE, $useCase::RESOURCE);
 
-            $result = $useCase->handleWithoutResource($data);
+            $result = $useCase->handleWithoutResource($data, $request);
 
             $output = ResourceShaper::shape($useCaseClass, $shape, $useCase::RESOURCE, $result, $request);
 

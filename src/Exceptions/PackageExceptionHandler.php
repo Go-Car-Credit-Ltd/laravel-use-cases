@@ -3,6 +3,7 @@
 namespace Ylsalame\LaravelUseCases\Exceptions;
 
 use Exception;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
@@ -14,6 +15,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Throwable;
+use Ylsalame\LaravelUseCases\Http\Responses\ErrorResponseBody;
 use Ylsalame\LaravelUseCases\Support\UseCaseExecutionContext;
 
 /**
@@ -26,9 +28,6 @@ class PackageExceptionHandler implements UseCaseExceptionHandler
     /** Header a caller can send to have its own id echoed back as requestId. */
     public const string REQUEST_ID_HEADER = 'X-Request-ID';
 
-    /** The "status" value of every error response. */
-    public const string STATUS_FAILURE = 'failure';
-
     public const string MESSAGE_UNAUTHENTICATED = 'unauthorized';
 
     public const string MESSAGE_RECORD_NOT_FOUND = 'Target record not found';
@@ -38,34 +37,9 @@ class PackageExceptionHandler implements UseCaseExceptionHandler
     /**
      * Returned when building the error response itself failed. A-0034 is a package error code,
      * separate from HTTP status codes, so this failure can be told apart from the exception
-     * being reported.
+     * being reported. With app.debug true, errorData carries the message of that failure.
      */
     public const string MESSAGE_HANDLER_FAILED = 'Error code A-0034';
-
-    /** Keys of the error response body. Which ones appear depends on the exception and on app.debug. */
-    public const string KEY_STATUS = 'status';
-
-    public const string KEY_STATUS_CODE = 'statusCode';
-
-    public const string KEY_MESSAGE = 'message';
-
-    public const string KEY_DATA = 'data';
-
-    public const string KEY_REQUEST_ID = 'requestId';
-
-    public const string KEY_TIMESTAMP = 'timestamp';
-
-    /**
-     * Exception detail. Filled only when app.debug is true, except in the MESSAGE_HANDLER_FAILED
-     * response, which always carries the message of the failure that stopped the handler.
-     */
-    public const string KEY_ERROR_DATA = 'errorData';
-
-    /** Validation errors, keyed by field. */
-    public const string KEY_ERRORS = 'errors';
-
-    /** Present, and true, only when app.debug is true. */
-    public const string KEY_DEBUG = 'debug';
 
     /** Replaces object values in the logged request parameters. */
     private const string OBJECT_PLACEHOLDER = '<object>';
@@ -77,6 +51,8 @@ class PackageExceptionHandler implements UseCaseExceptionHandler
 
     public function handle(Throwable $exception, array $data, Request $request): JsonResponse
     {
+        $debug = false;
+
         try {
             $debug = config('app.debug') === true;
             $statusCode = $this->statusCodeFor($exception);
@@ -118,38 +94,29 @@ class PackageExceptionHandler implements UseCaseExceptionHandler
             // function of that name first.
             Log::error(\implode(self::LOG_FIELD_SEPARATOR, $logFields));
 
-            $responseData = [
-                self::KEY_STATUS => self::STATUS_FAILURE,
-                self::KEY_STATUS_CODE => $statusCode,
-                self::KEY_DATA => null,
-                self::KEY_REQUEST_ID => $this->requestId($request),
-                self::KEY_TIMESTAMP => microtime(true),
-                self::KEY_ERROR_DATA => $debug ? $errorData : [],
-            ];
+            $body = new ErrorResponseBody(
+                statusCode: $statusCode,
+                message: $this->messageFor($exception),
+                requestId: $this->requestId($request),
+                timestamp: microtime(true),
+                errorData: $debug ? $errorData : [],
+                errors: $exception instanceof ValidationException ? $exception->validator->errors()->messages() : null,
+                debug: $debug,
+            );
 
-            if ($debug) {
-                $responseData[self::KEY_DEBUG] = true;
-            }
-
-            if ($exception instanceof ValidationException) {
-                $responseData[self::KEY_ERRORS] = $exception->errors();
-            }
-
-            $message = $this->messageFor($exception);
-            if ($message !== null) {
-                $responseData[self::KEY_MESSAGE] = $message;
-            }
-
-            return response()->json($responseData, $statusCode, [], self::JSON_OPTIONS);
+            return response()->json($body->toArray(), $statusCode, [], self::JSON_OPTIONS);
         } catch (Exception $e) {
-            return response()->json([
-                self::KEY_STATUS => self::STATUS_FAILURE,
-                self::KEY_STATUS_CODE => Response::HTTP_INTERNAL_SERVER_ERROR,
-                self::KEY_MESSAGE => self::MESSAGE_HANDLER_FAILED,
-                self::KEY_DATA => [],
-                self::KEY_REQUEST_ID => $this->requestId($request),
-                self::KEY_ERROR_DATA => [$e->getMessage()],
-            ], Response::HTTP_INTERNAL_SERVER_ERROR, [], self::JSON_OPTIONS);
+            $body = new ErrorResponseBody(
+                statusCode: Response::HTTP_INTERNAL_SERVER_ERROR,
+                message: self::MESSAGE_HANDLER_FAILED,
+                requestId: $this->requestId($request),
+                timestamp: microtime(true),
+                errorData: $debug ? [$e->getMessage()] : [],
+                errors: null,
+                debug: $debug,
+            );
+
+            return response()->json($body->toArray(), Response::HTTP_INTERNAL_SERVER_ERROR, [], self::JSON_OPTIONS);
         }
     }
 
@@ -160,6 +127,7 @@ class PackageExceptionHandler implements UseCaseExceptionHandler
             $exception instanceof ModelNotFoundException,
             $exception instanceof ValidationException => Response::HTTP_UNPROCESSABLE_ENTITY,
             $exception instanceof AuthenticationException => Response::HTTP_UNAUTHORIZED,
+            $exception instanceof AuthorizationException => $exception->status() ?? Response::HTTP_FORBIDDEN,
             $exception instanceof HttpException => $exception->getStatusCode(),
             default => Response::HTTP_INTERNAL_SERVER_ERROR,
         };
@@ -174,6 +142,7 @@ class PackageExceptionHandler implements UseCaseExceptionHandler
         return match (true) {
             $exception instanceof ValidationException => null,
             $exception instanceof AuthenticationException => self::MESSAGE_UNAUTHENTICATED,
+            $exception instanceof AuthorizationException => $exception->getMessage(),
             // Before HttpException: NotFoundHttpException is one.
             $exception instanceof NotFoundHttpException => $exception->getMessage(),
             $exception instanceof ModelNotFoundException => self::MESSAGE_RECORD_NOT_FOUND,

@@ -11,11 +11,12 @@ use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\CollectionGivenPaginatorUse
 use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\CollectionGivenScalarUseCase;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\FailingUseCase;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\GreetUseCase;
+use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\HookedUseCase;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\InternalUseCase;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\ListUseCase;
+use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\NoneShapeWithResourceUseCase;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\NoResourceUseCase;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\NoShapeUseCase;
-use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\NoneShapeWithResourceUseCase;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\NothingUseCase;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\PaginatedGivenArrayUseCase;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\PaginatedUseCase;
@@ -107,5 +108,10 @@ final class WidgetController extends BaseController
     public function throwing(Request $request): JsonResponse
     {
         return $this->runUseCase(ThrowingUseCase::class, $request);
+    }
+
+    public function hooked(Request $request): JsonResponse
+    {
+        return $this->runUseCase(HookedUseCase::class, $request);
     }
 }

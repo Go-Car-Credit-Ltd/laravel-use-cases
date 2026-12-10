@@ -2,6 +2,14 @@
 
 Requires PHP 8.3+ and Laravel 13.44.1+ (as of December 2026, the first Laravel 13 release with no published security advisory).
 
+## Installation
+
+```bash
+composer require ylsalame/laravel-use-cases
+```
+
+Laravel registers `LaravelUseCasesServiceProvider` through package discovery. There is no config file to publish.
+
 ## General Principles
 
 UseCases are single-use, business-logic oriented and self-contained functionality holders. They are intended to provide the **lowest denominator** of a business logic to make system maintenance easy, simple and straight-forward.
@@ -12,9 +20,9 @@ Using Laravel you would normally have an endpoint that when hit, triggers a Cont
 
 This library abstracts the common parts of that lifecycle and delegates each to its responsible class:
 
-- Endpoint (Route)
+- Endpoint (Route), with its middleware: authentication and authorisation
 - Entry point (Controller method)
-- Validation (Form Request)
+- Validation (`UseCaseRequest`, a Form Request)
 - Business rules (Use Case)
 - Output formatting (Resource)
 
@@ -23,9 +31,9 @@ This library abstracts the common parts of that lifecycle and delegates each to 
 Every link in the chain is declared. Nothing is inferred from class names, namespaces, folders or the result's runtime type, and nothing is read from config. Put the classes wherever your project's structure says they belong.
 
 - A **controller method** names the UseCase it runs.
-- A **UseCase** names its Form Request (`REQUEST`), its Resource (`RESOURCE`) and how its result is shaped (`RESOURCE_SHAPE`).
+- A **UseCase** names its request (`REQUEST`), its Resource (`RESOURCE`) and how its result is shaped (`RESOURCE_SHAPE`).
 
-The constants are natively typed, so PHP itself rejects a value of the wrong type, and PHPStan checks that `REQUEST` names a `FormRequest` and `RESOURCE` a `JsonResource`. The package passes PHPStan level 10 with phpstan-strict-rules and Larastan, and code written against it can too.
+The constants are natively typed, so PHP itself rejects a value of the wrong type, and PHPStan checks that `REQUEST` names a `UseCaseRequest` and `RESOURCE` a `JsonResource`. The package passes PHPStan level 10 with phpstan-strict-rules and Larastan, and code written against it can too.
 
 ## Example
 
@@ -37,7 +45,9 @@ Fetching a list of users.
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/user', [UserController::class, 'index'])->name('user.index');
+Route::get('/user', [UserController::class, 'index'])
+    ->middleware(['auth:sanctum', 'can:list-users'])
+    ->name('user.index');
 ```
 
 `app/Http/Controllers/UserController.php`:
@@ -94,9 +104,9 @@ final class UserIndexUseCase extends BaseUseCase
 ```php
 namespace App\Http\Requests\User;
 
-use Illuminate\Foundation\Http\FormRequest;
+use Ylsalame\LaravelUseCases\Http\Requests\UseCaseRequest;
 
-final class UserIndexRequest extends FormRequest
+final class UserIndexRequest extends UseCaseRequest
 {
     /**
      * @return array<string, list<string>>
@@ -114,7 +124,7 @@ PHP requires each overriding constant to state its type (`public const string RE
 
 | Declaration | Default | Meaning |
 |---|---|---|
-| `public const ?string REQUEST` | `null` | The FormRequest whose `rules()` validate `$data`. Required unless the UseCase is internal. |
+| `public const ?string REQUEST` | `null` | The `UseCaseRequest` that validates `$data`. Required unless the UseCase is internal. |
 | `public const ?string RESOURCE` | `null` | The Resource (a `JsonResource`) that shapes the result. Required by every shape except `None`, and must be absent for `None`. |
 | `public const ?ResourceShape RESOURCE_SHAPE` | `null` | How the result becomes output (see below). Required for an endpoint, and for `handle()` when `RESOURCE` is declared. |
 | `protected bool $isInternalUseCase` | `false` | When `true`, the UseCase cannot be run from an endpoint, and may omit `REQUEST`. |
@@ -134,18 +144,56 @@ Declare what `execute()` returns with `@extends BaseUseCase<TResult>`. `handleWi
 
 A result that doesn't match its declared shape is an error; the shape is never worked out from the result.
 
+## Validation
+
+A UseCase's `REQUEST` extends `Ylsalame\LaravelUseCases\Http\Requests\UseCaseRequest`, which is a Laravel `FormRequest`. The UseCase runs it through Laravel's own FormRequest steps, so these apply as they would on a controller-injected FormRequest:
+
+- `prepareForValidation()`, `withValidator()`, `after()` and `passedValidation()`;
+- `messages()` and `attributes()`;
+- FormRequest attributes such as `#[FailOnUnknownFields]`. Every key of `$data` counts as a field, route parameters and controller context included, so with that attribute the rules must name them;
+- `$this->route()` and `$this->user()`, which are those of the request passed to the UseCase.
+
+Its input is the UseCase's `$data` and nothing else. Where it differs from a plain FormRequest:
+
+- `rules()` must be declared and return an array; PHP enforces both.
+- Every field's rules start with `bail`, so each field reports only its first failing rule.
+- `authorize()` is final and always allows: see "Authorisation".
+- Keys the rules don't name are dropped before `execute()` sees `$data`.
+
+## Authorisation
+
+Authorise before the UseCase runs, not in its request:
+
+- **Route middleware** decides who may call the endpoint at all: `->middleware(['auth:sanctum', 'can:list-users'])`.
+- **The controller method** decides when the check needs a record:
+
+  ```php
+  public function update(Request $request, string $project): JsonResponse
+  {
+      Gate::authorize('update', Project::findOrFail($project));
+
+      return $this->runUseCase(ProjectUpdateUseCase::class, $request);
+  }
+  ```
+
+  An exception thrown there, before `runUseCase()`, goes to Laravel's own exception handler, which answers 403.
+
+`UseCaseRequest::authorize()` is final. The same request also validates UseCases run from jobs and from other UseCases, where there is often no signed-in user, so it is not where access is decided. Declaring `authorize()` in a subclass is a fatal error when PHP loads the class, so a check written there can't be silently skipped.
+
+An `AuthorizationException` thrown inside a UseCase, for example by `Gate::authorize()` in `execute()`, becomes a 403 error response, or the status the exception carries, such as the 404 of a policy's `denyAsNotFound()`. Laravel's own handler does the same.
+
 ## What `runUseCase()` does
 
 1. Collects the input: the request body, then the route parameters, then the `$context` array the controller passes. Later sources win on a key clash, so a body field can't override a route parameter, and neither can override context the controller supplies.
 2. Refuses an internal UseCase, and checks that `RESOURCE_SHAPE` is declared and agrees with `RESOURCE`. These checks run before `execute()`, so a declaration mistake can't surface after the UseCase has committed.
-3. Validates the input with the `REQUEST` rules. Keys the rules don't name are dropped. Every field stops at its first failing rule. A failure becomes a 422 response.
+3. Validates the input with `REQUEST` (see "Validation"). A failure becomes a 422 response.
 4. Runs `execute()` inside a database transaction (see "Transactions").
 5. Shapes the result as `RESOURCE_SHAPE` declares.
-6. Builds the response with the bound `SuccessResponseHandler`. Any exception goes to the bound `UseCaseExceptionHandler`.
+6. Builds the response with the bound `SuccessResponseHandler`. An `HttpResponseException` is re-thrown untouched for Laravel to send; any other exception goes to the bound `UseCaseExceptionHandler`.
 
 ### Request data the UseCase needs
 
-The UseCase only sees `$data`. When it needs something from the HTTP request itself, such as the client IP, the controller passes it as context, and the FormRequest's rules name it:
+The UseCase only sees `$data`. When it needs something from the HTTP request itself, such as the client IP, the controller passes it as context, and the request's rules name it:
 
 ```php
 public function store(Request $request): JsonResponse
@@ -163,19 +211,64 @@ Context is merged last, so a caller can't forge it by sending `client_ip` in the
 When one UseCase needs logic another already holds, call it directly instead of duplicating the logic. For example, a CSV import UseCase can call the single-record create UseCase for each row:
 
 ```php
-$project = $this->projectCreate->handleWithoutResource($row);
+public function __construct(
+    private readonly ProjectCreateUseCase $projectCreate,
+    private readonly Request $request,
+) {
+}
+
+protected function execute(array $data): int
+{
+    foreach ($data['rows'] as $row) {
+        $this->projectCreate->handleWithoutResource($row, $this->request);
+    }
+
+    return count($data['rows']);
+}
 ```
 
-- `handleWithoutResource($data)` validates and runs `execute()`, and returns its raw, typed result.
-- `handle($data, $request)` does the same and, when `RESOURCE` is declared and `$autoResource` is `true`, shapes the result exactly as an endpoint would, returning its array form. `$request` is handed to the Resource; nothing is read from the global request. Outside an HTTP request, such as in a queued job, pass one built for the purpose (`Request::create('/')`).
+- `handleWithoutResource($data, $request)` validates and runs `execute()`, and returns its raw, typed result.
+- `handle($data, $request)` does the same and, when `RESOURCE` is declared and `$autoResource` is `true`, shapes the result exactly as an endpoint would, returning its array form.
 
-Inject the UseCase through the constructor.
+Both hand `$request` to `REQUEST`, for its route and user, and `handle()` also hands it to the Resource; nothing is read from the global request. Inject `Illuminate\Http\Request` through the constructor: in an HTTP request it is the current request; in a queued job or an Artisan command, Laravel binds a request with no input or route, whose user is whoever the auth guard holds (normally nobody).
 
 ## Transactions
 
 You don't open transactions yourself: `execute()` runs inside one. Called from inside another UseCase's transaction, it joins that transaction.
 
 Read-only UseCases may opt out with `protected bool $transactional = false;`. When such a UseCase is the outermost call, `execute()` runs with no database transaction (no `BEGIN` or `COMMIT`), so its SELECTs can use a read connection. Called from inside another UseCase's transaction, it joins that transaction as before. Only use it for UseCases that never write: outside a transaction nothing is rolled back, and `DB::afterCommit()` callbacks, dispatched jobs and events run at once.
+
+## Error responses
+
+`PackageExceptionHandler` logs every exception it receives as one line (exception, request, route, trace and the UseCases that ran) and answers with a body built by `Ylsalame\LaravelUseCases\Http\Responses\ErrorResponseBody`:
+
+```json
+{
+    "status": "failure",
+    "statusCode": 404,
+    "message": "Target record not found",
+    "data": null,
+    "requestId": "6757f1c2a9b3e",
+    "timestamp": 1765360834.512,
+    "errorData": []
+}
+```
+
+| Exception | Status | `message` |
+|---|---|---|
+| `ValidationException` | 422 | absent; `errors` holds the messages by field |
+| `AuthenticationException` | 401 | `unauthorized` |
+| `AuthorizationException` | 403, or the status it carries | the exception's message |
+| `NotFoundHttpException` | 404 | the exception's message |
+| `ModelNotFoundException` | 422 | `Target record not found` |
+| any other `HttpException` | its status | the exception's message |
+| anything else | 500 | `An unexpected error has happened` |
+
+- `requestId` echoes the caller's `X-Request-ID` header, or is generated.
+- With `app.debug` `true`, `errorData` carries the logged detail and the body has `"debug": true`. Otherwise `errorData` is empty.
+- If building the response itself fails, the answer is a 500 in the same shape whose message is the package error code `Error code A-0034`.
+
+The keys are constants on `ErrorResponseBody` (`KEY_STATUS`, `KEY_ERRORS`, ...); the messages are constants on `PackageExceptionHandler` (`MESSAGE_UNEXPECTED`, ...).
 
 ## Changing the responses
 
@@ -187,7 +280,7 @@ Responses are changed by binding an interface in your own service provider. Ther
 $this->app->bind(SuccessResponseHandler::class, MyEnvelopeResponseHandler::class);
 ```
 
-**Error responses.** By default `PackageExceptionHandler` builds a structured JSON error. Its keys, status value and messages are public constants on the class (`KEY_STATUS`, `STATUS_FAILURE`, `MESSAGE_UNEXPECTED`, ...). Exception detail goes in `errorData` only when `app.debug` is `true`; otherwise it is only logged. To replace the handler, bind your own `UseCaseExceptionHandler`. To adjust it instead, inject `PackageExceptionHandler` into your handler and change the response it returns:
+**Error responses.** To replace the handler, bind your own `UseCaseExceptionHandler`. To adjust it instead, inject `PackageExceptionHandler` into your handler and change the response it returns:
 
 ```php
 final class MyExceptionHandler implements UseCaseExceptionHandler
@@ -213,11 +306,6 @@ $this->app->bind(UseCaseExceptionHandler::class, MyExceptionHandler::class);
 - UseCases do **NOT** receive single named parameters; everything comes in `$data`.
 - Access data by key: `$data['project_uuid']`, `$data['name']`.
 - Don't wrap logic in try/catch to build error responses: `runUseCase()` already hands every exception to the exception handler.
-
-## Model access patterns
-
-- Use `Project::findByUuid($uuid)` for models that don't require scoping (do not have a trait called HasFrom{Object}Scope).
-- Always handle the case where models might not exist and raise errors when needed.
 
 ## Best practices
 

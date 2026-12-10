@@ -10,6 +10,7 @@ use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Ylsalame\LaravelUseCases\BaseUseCase;
+use Ylsalame\LaravelUseCases\Http\Requests\UseCaseRequest;
 use Ylsalame\LaravelUseCases\Http\Resources\ResourceShaper;
 use Ylsalame\LaravelUseCases\Providers\LaravelUseCasesServiceProvider;
 use Ylsalame\LaravelUseCases\Support\UseCaseExecutionContext;
@@ -32,6 +33,7 @@ use Ylsalame\LaravelUseCases\Tests\TestCase;
 #[CoversClass(ResourceShaper::class)]
 #[UsesClass(LaravelUseCasesServiceProvider::class)]
 #[UsesClass(UseCaseExecutionContext::class)]
+#[UsesClass(UseCaseRequest::class)]
 class HandleTest extends TestCase
 {
     public function test_handle_validates_with_request_and_shapes_with_resource(): void

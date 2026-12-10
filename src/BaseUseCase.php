@@ -2,14 +2,15 @@
 
 namespace Ylsalame\LaravelUseCases;
 
-use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Validator;
+use Illuminate\Http\Request as HttpRequest;
+use Illuminate\Routing\Redirector;
 use Illuminate\Validation\ValidationException;
 use LogicException;
+use Symfony\Component\HttpFoundation\InputBag;
+use Ylsalame\LaravelUseCases\Http\Requests\UseCaseRequest;
 use Ylsalame\LaravelUseCases\Http\Resources\ResourceShape;
 use Ylsalame\LaravelUseCases\Http\Resources\ResourceShaper;
 use Ylsalame\LaravelUseCases\Support\UseCaseExecutionContext;
@@ -23,10 +24,10 @@ use Ylsalame\LaravelUseCases\Support\UseCaseExecutionContext;
 abstract class BaseUseCase
 {
     /**
-     * The FormRequest whose rules validate $data before execute() runs.
+     * The UseCaseRequest that validates $data before execute() runs.
      * Required unless the UseCase is internal ($isInternalUseCase = true).
      *
-     * @var class-string<FormRequest>|null
+     * @var class-string<UseCaseRequest>|null
      */
     public const ?string REQUEST = null;
 
@@ -43,15 +44,6 @@ abstract class BaseUseCase
      * is declared.
      */
     public const ?ResourceShape RESOURCE_SHAPE = null;
-
-    /**
-     * Laravel's rule that stops validating an attribute at its first failing rule. Every rule
-     * set from REQUEST gets it, so each field reports one error.
-     */
-    private const string STOP_ON_FIRST_FAILURE_RULE = 'bail';
-
-    /** Laravel's separator between rules in a string-form rule set. */
-    private const string RULE_SEPARATOR = '|';
 
     /** DB::transactionLevel() when no transaction is open. */
     private const int NO_OPEN_TRANSACTION = 0;
@@ -75,20 +67,21 @@ abstract class BaseUseCase
      * and $autoResource is true, shaping by RESOURCE_SHAPE.
      *
      * @param  array<string, mixed>  $data
-     * @param  Request  $request  Handed to the RESOURCE when shaping. Outside an HTTP request,
-     *                            such as in a queued job, pass one built for the purpose.
+     * @param  HttpRequest  $request  Handed to REQUEST (its route and user) and to the RESOURCE.
+     *                                Inject Illuminate\Http\Request: outside HTTP, such as in a
+     *                                queued job, Laravel binds one with no input or route.
      * @return TResult|array<array-key, mixed>|null
      */
-    public function handle(array $data, Request $request): mixed
+    public function handle(array $data, HttpRequest $request): mixed
     {
         if (! $this->shouldTransformWithResource() || static::RESOURCE === null) {
-            return $this->handleWithoutResource($data);
+            return $this->handleWithoutResource($data, $request);
         }
 
         // Checked before execute() so a declaration mistake can't surface after a commit.
         ResourceShaper::declaredShape(static::class, static::RESOURCE_SHAPE, static::RESOURCE);
 
-        $result = $this->handleWithoutResource($data);
+        $result = $this->handleWithoutResource($data, $request);
 
         return ResourceShaper::shape(static::class, static::RESOURCE_SHAPE, static::RESOURCE, $result, $request);
     }
@@ -98,13 +91,14 @@ abstract class BaseUseCase
      * BaseController uses it so it can shape the result itself.
      *
      * @param  array<string, mixed>  $data
+     * @param  HttpRequest  $request  Handed to REQUEST, for its route and user.
      * @return TResult
      */
-    public function handleWithoutResource(array $data): mixed
+    public function handleWithoutResource(array $data, HttpRequest $request): mixed
     {
         UseCaseExecutionContext::add(static::class, $data);
 
-        $validatedData = $this->validateWithFormRequest($data);
+        $validatedData = $this->validateWithFormRequest($data, $request);
 
         if (DB::transactionLevel() > self::NO_OPEN_TRANSACTION || ! $this->isTransactional()) {
             return $this->execute($validatedData);
@@ -114,17 +108,19 @@ abstract class BaseUseCase
     }
 
     /**
-     * Validate data with the rules of the REQUEST FormRequest. Keys the rules do not name are
-     * dropped from the returned array.
+     * Runs REQUEST through Laravel's own FormRequest steps (FormRequest::validateResolved()) on
+     * $data, and returns what it validated. Keys the rules do not name are dropped.
      *
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
+     *
+     * @throws ValidationException
      */
-    protected function validateWithFormRequest(array $data): array
+    protected function validateWithFormRequest(array $data, HttpRequest $request): array
     {
         $formRequestClass = static::REQUEST;
 
-        // Internal UseCases are exempt from needing a FormRequest. When one is declared anyway,
+        // Internal UseCases are exempt from needing a REQUEST. When one is declared anyway,
         // validate as normal. When none is declared, the caller is trusted code.
         if ($formRequestClass === null) {
             if ($this->isInternalUseCase) {
@@ -132,60 +128,29 @@ abstract class BaseUseCase
             }
 
             throw new LogicException(
-                static::class . ' declares no REQUEST. Set REQUEST to its FormRequest class, or mark the UseCase internal.'
+                static::class . ' declares no REQUEST. Set REQUEST to its UseCaseRequest class, or mark the UseCase internal.'
             );
         }
 
-        Log::info('BaseUseCase - validating with FormRequest: ' . $formRequestClass);
+        Log::info('BaseUseCase - validating with ' . $formRequestClass);
 
-        $formRequest = new $formRequestClass();
-        $formRequest->merge($data);
+        // A copy of the HTTP request (headers, route, user, session) whose input is $data and
+        // nothing else. Every input bag is replaced, not modified: createFrom() shares the
+        // original request's JSON bag. Uploaded files are already in $data, so the file bag is
+        // emptied: otherwise Laravel fills any blank value in $data with a file of that name.
+        $formRequest = $formRequestClass::createFrom($request, new $formRequestClass());
+        $formRequest->setJson(new InputBag($data));
+        $formRequest->query = new InputBag($data);
+        $formRequest->request = new InputBag($data);
+        $formRequest->files->replace([]);
+        $formRequest->setContainer(app())->setRedirector(app()->make(Redirector::class));
 
-        $rules = [];
-        foreach ($this->rulesOf($formRequest) as $attribute => $rule) {
-            $rules[$attribute] = match (true) {
-                is_string($rule) => self::STOP_ON_FIRST_FAILURE_RULE . self::RULE_SEPARATOR . $rule,
-                is_array($rule) => array_merge([self::STOP_ON_FIRST_FAILURE_RULE], $rule),
-                default => $rule,
-            };
-        }
-
-        $validator = Validator::make(
-            $formRequest->all(),
-            $rules,
-            $formRequest->messages(),
-            $formRequest->attributes()
-        );
-
-        if ($validator->fails()) {
-            throw new ValidationException($validator);
-        }
+        $formRequest->validateResolved();
 
         /** @var array<string, mixed> $validated */
-        $validated = $validator->validated();
+        $validated = $formRequest->validated();
 
         return $validated;
-    }
-
-    /**
-     * rules() is a convention of FormRequest subclasses, not a method of FormRequest itself.
-     *
-     * @return array<string, mixed>
-     */
-    private function rulesOf(FormRequest $formRequest): array
-    {
-        if (! method_exists($formRequest, 'rules')) {
-            throw new LogicException($formRequest::class . ' has no rules() method.');
-        }
-
-        $rules = $formRequest->rules();
-
-        if (! is_array($rules)) {
-            throw new LogicException($formRequest::class . '::rules() must return an array.');
-        }
-
-        /** @var array<string, mixed> $rules */
-        return $rules;
     }
 
     public function isInternalUseCase(): bool

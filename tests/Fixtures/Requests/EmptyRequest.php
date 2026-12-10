@@ -4,15 +4,10 @@ declare(strict_types=1);
 
 namespace Ylsalame\LaravelUseCases\Tests\Fixtures\Requests;
 
-use Illuminate\Foundation\Http\FormRequest;
+use Ylsalame\LaravelUseCases\Http\Requests\UseCaseRequest;
 
-class EmptyRequest extends FormRequest
+class EmptyRequest extends UseCaseRequest
 {
-    public function authorize(): bool
-    {
-        return true;
-    }
-
     /**
      * @return array<string, list<string>>
      */

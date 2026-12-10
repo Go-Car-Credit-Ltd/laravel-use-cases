@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Ylsalame\LaravelUseCases\Tests\Feature;
 
+use Illuminate\Http\UploadedFile;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Ylsalame\LaravelUseCases\BaseUseCase;
 use Ylsalame\LaravelUseCases\Http\Controllers\BaseController;
+use Ylsalame\LaravelUseCases\Http\Requests\UseCaseRequest;
 use Ylsalame\LaravelUseCases\Http\Resources\ResourceShaper;
 use Ylsalame\LaravelUseCases\Http\Responses\JsonSuccessResponseHandler;
 use Ylsalame\LaravelUseCases\Providers\LaravelUseCasesServiceProvider;
@@ -33,6 +35,7 @@ use Ylsalame\LaravelUseCases\Tests\TestCase;
 #[UsesClass(JsonSuccessResponseHandler::class)]
 #[UsesClass(ResourceShaper::class)]
 #[UsesClass(UseCaseExecutionContext::class)]
+#[UsesClass(UseCaseRequest::class)]
 class RouteParameterPrecedenceTest extends TestCase
 {
     public function test_a_body_field_cannot_override_a_route_parameter(): void
@@ -45,6 +48,23 @@ class RouteParameterPrecedenceTest extends TestCase
             $response->json('acted_on'),
             'the path segment must identify the resource, not the payload',
         );
+    }
+
+    public function test_an_uploaded_file_cannot_override_a_route_parameter(): void
+    {
+        $response = $this->post('/widgets/from-url', ['widget_id' => UploadedFile::fake()->create('a.txt')], ['Accept' => 'application/json']);
+
+        $response->assertStatus(200);
+        self::assertSame('from-url', $response->json('acted_on'));
+    }
+
+    public function test_an_uploaded_file_cannot_fill_blank_controller_context(): void
+    {
+        $response = $this->withServerVariables(['REMOTE_ADDR' => ''])
+            ->post('/widgets/w-1/with-ip', ['client_ip' => UploadedFile::fake()->create('a.txt')], ['Accept' => 'application/json']);
+
+        $response->assertStatus(200);
+        self::assertSame('', $response->json('client_ip'));
     }
 
     public function test_the_route_parameter_is_still_passed_when_the_body_is_silent(): void

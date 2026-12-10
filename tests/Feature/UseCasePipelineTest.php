@@ -10,7 +10,9 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use Ylsalame\LaravelUseCases\BaseUseCase;
 use Ylsalame\LaravelUseCases\Exceptions\PackageExceptionHandler;
 use Ylsalame\LaravelUseCases\Http\Controllers\BaseController;
+use Ylsalame\LaravelUseCases\Http\Requests\UseCaseRequest;
 use Ylsalame\LaravelUseCases\Http\Resources\ResourceShaper;
+use Ylsalame\LaravelUseCases\Http\Responses\ErrorResponseBody;
 use Ylsalame\LaravelUseCases\Http\Responses\JsonSuccessResponseHandler;
 use Ylsalame\LaravelUseCases\Providers\LaravelUseCasesServiceProvider;
 use Ylsalame\LaravelUseCases\Support\UseCaseExecutionContext;
@@ -28,6 +30,8 @@ use Ylsalame\LaravelUseCases\Tests\TestCase;
 #[UsesClass(PackageExceptionHandler::class)]
 #[UsesClass(ResourceShaper::class)]
 #[UsesClass(UseCaseExecutionContext::class)]
+#[UsesClass(ErrorResponseBody::class)]
+#[UsesClass(UseCaseRequest::class)]
 class UseCasePipelineTest extends TestCase
 {
     public function test_use_case_pipeline_executes_and_transforms_response(): void

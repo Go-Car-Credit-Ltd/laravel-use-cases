@@ -10,7 +10,9 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use Ylsalame\LaravelUseCases\BaseUseCase;
 use Ylsalame\LaravelUseCases\Exceptions\PackageExceptionHandler;
 use Ylsalame\LaravelUseCases\Http\Controllers\BaseController;
+use Ylsalame\LaravelUseCases\Http\Requests\UseCaseRequest;
 use Ylsalame\LaravelUseCases\Http\Resources\ResourceShaper;
+use Ylsalame\LaravelUseCases\Http\Responses\ErrorResponseBody;
 use Ylsalame\LaravelUseCases\Providers\LaravelUseCasesServiceProvider;
 use Ylsalame\LaravelUseCases\Support\UseCaseExecutionContext;
 use Ylsalame\LaravelUseCases\Tests\TestCase;
@@ -24,6 +26,8 @@ use Ylsalame\LaravelUseCases\Tests\TestCase;
 #[UsesClass(BaseUseCase::class)]
 #[UsesClass(ResourceShaper::class)]
 #[UsesClass(UseCaseExecutionContext::class)]
+#[UsesClass(ErrorResponseBody::class)]
+#[UsesClass(UseCaseRequest::class)]
 class ErrorResponseTest extends TestCase
 {
     /**

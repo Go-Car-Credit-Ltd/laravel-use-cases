@@ -9,6 +9,7 @@ use Orchestra\Testbench\TestCase as Orchestra;
 use Ylsalame\LaravelUseCases\Providers\LaravelUseCasesServiceProvider;
 use Ylsalame\LaravelUseCases\Support\UseCaseExecutionContext;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\Controllers\WidgetController;
+use Ylsalame\LaravelUseCases\Tests\Fixtures\Requests\HookedRequest;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\Support\ExecutionRecorder;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\UseCases\ThrowingUseCase;
 
@@ -20,6 +21,7 @@ abstract class TestCase extends Orchestra
 
         ExecutionRecorder::$executed = false;
         ThrowingUseCase::$toThrow = null;
+        HookedRequest::$passed = false;
         UseCaseExecutionContext::clear();
     }
 
@@ -33,8 +35,7 @@ abstract class TestCase extends Orchestra
     }
 
     /**
-     * Every UseCase opens a transaction. Testbench's default connection is MySQL on Laravel 10, so
-     * pin its in-memory SQLite "testing" connection for all supported versions.
+     * Every UseCase opens a transaction: use Testbench's in-memory SQLite "testing" connection.
      *
      * @param  \Illuminate\Foundation\Application  $app
      */
@@ -64,5 +65,6 @@ abstract class TestCase extends Orchestra
         $router->get('/paginated-given-array', [WidgetController::class, 'paginatedGivenArray']);
         $router->get('/failing', [WidgetController::class, 'failing']);
         $router->get('/throwing', [WidgetController::class, 'throwing']);
+        $router->post('/hooked/{widget_id}', [WidgetController::class, 'hooked']);
     }
 }
