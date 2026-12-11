@@ -14,7 +14,7 @@ use Ylsalame\LaravelUseCases\Tests\Fixtures\Resources\PassThroughResource;
 /**
  * Throws whatever the test put in $toThrow, so each exception type can be sent through an endpoint.
  *
- * @extends BaseUseCase<never>
+ * @extends BaseUseCase<array{}, never>
  */
 final class ThrowingUseCase extends BaseUseCase
 {

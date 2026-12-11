@@ -10,7 +10,7 @@ use Ylsalame\LaravelUseCases\Tests\Fixtures\Requests\NameRequest;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\Resources\PassThroughResource;
 
 /**
- * @extends BaseUseCase<array{greeting: string}>
+ * @extends BaseUseCase<array{name: string, nickname?: string|null}, array{greeting: string}>
  */
 final class GreetUseCase extends BaseUseCase
 {
@@ -22,8 +22,6 @@ final class GreetUseCase extends BaseUseCase
 
     protected function execute(array $data): array
     {
-        $name = $data['name'];
-
-        return ['greeting' => 'Hello ' . (is_string($name) ? $name : '')];
+        return ['greeting' => 'Hello ' . $data['name']];
     }
 }

@@ -12,7 +12,7 @@ use Ylsalame\LaravelUseCases\Tests\Fixtures\Resources\PassThroughResource;
 /**
  * Returns what HookedRequest validated.
  *
- * @extends BaseUseCase<array<string, mixed>>
+ * @extends BaseUseCase<array{code: string, route_widget?: string|null}, array{code: string, route_widget?: string|null}>
  */
 final class HookedUseCase extends BaseUseCase
 {

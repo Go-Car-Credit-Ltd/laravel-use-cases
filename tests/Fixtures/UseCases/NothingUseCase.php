@@ -11,7 +11,7 @@ use Ylsalame\LaravelUseCases\Tests\Fixtures\Requests\EmptyRequest;
 /**
  * Declares RESOURCE_SHAPE None: the endpoint answers with an empty JSON object.
  *
- * @extends BaseUseCase<null>
+ * @extends BaseUseCase<array{}, null>
  */
 final class NothingUseCase extends BaseUseCase
 {

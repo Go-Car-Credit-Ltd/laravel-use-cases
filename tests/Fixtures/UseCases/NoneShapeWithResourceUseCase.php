@@ -13,7 +13,7 @@ use Ylsalame\LaravelUseCases\Tests\Fixtures\Support\ExecutionRecorder;
 /**
  * Declares RESOURCE_SHAPE None together with a RESOURCE: contradictory, so it must be refused before execute().
  *
- * @extends BaseUseCase<array{executed: true}>
+ * @extends BaseUseCase<array{}, array{executed: true}>
  */
 final class NoneShapeWithResourceUseCase extends BaseUseCase
 {

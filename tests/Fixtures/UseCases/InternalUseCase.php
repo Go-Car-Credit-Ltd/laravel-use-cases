@@ -11,7 +11,7 @@ use Ylsalame\LaravelUseCases\Tests\Fixtures\Resources\PassThroughResource;
 /**
  * Internal, with no REQUEST: trusted callers' data goes straight to execute().
  *
- * @extends BaseUseCase<array<string, mixed>>
+ * @extends BaseUseCase<array<string, mixed>, array<string, mixed>>
  */
 final class InternalUseCase extends BaseUseCase
 {

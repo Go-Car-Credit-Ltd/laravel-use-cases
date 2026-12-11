@@ -13,7 +13,7 @@ use Ylsalame\LaravelUseCases\Tests\Fixtures\Resources\ItemResource;
 /**
  * Declares Collection but returns a paginator, which needs Paginated.
  *
- * @extends BaseUseCase<LengthAwarePaginator<int, string>>
+ * @extends BaseUseCase<array{}, LengthAwarePaginator<int, string>>
  */
 final class CollectionGivenPaginatorUseCase extends BaseUseCase
 {

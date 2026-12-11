@@ -8,7 +8,7 @@ use Ylsalame\LaravelUseCases\BaseUseCase;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\Requests\StrictRequest;
 
 /**
- * @extends BaseUseCase<array<string, mixed>>
+ * @extends BaseUseCase<array{name: string}, array{name: string}>
  */
 final class StrictUseCase extends BaseUseCase
 {

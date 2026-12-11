@@ -16,9 +16,16 @@ use Ylsalame\LaravelUseCases\Http\Resources\ResourceShaper;
 use Ylsalame\LaravelUseCases\Support\UseCaseExecutionContext;
 
 /**
- * TResult is what execute() returns. It is covariant so that any concrete UseCase satisfies
- * class-string<BaseUseCase<mixed>>, as BaseController::runUseCase() asks.
+ * TInput is the shape execute() receives: what REQUEST's rules validate into. Declare both on
+ * each UseCase, e.g. @extends BaseUseCase<array{name: string}, User>. PHPStan then checks every
+ * caller of handle() and handleWithoutResource(), including other UseCases. Input nothing has
+ * checked yet (a request body, a CSV row) goes to handleUntrusted() instead, where REQUEST
+ * checks it at runtime. TInput is invariant because it is a parameter type.
  *
+ * TResult is what execute() returns. It is covariant so that a concrete UseCase satisfies
+ * BaseController::runUseCase()'s class-string<BaseUseCase<*, mixed>>.
+ *
+ * @template TInput of array<string, mixed>
  * @template-covariant TResult
  */
 abstract class BaseUseCase
@@ -66,7 +73,7 @@ abstract class BaseUseCase
      * Execute the use case with transaction handling, validation and, when RESOURCE is declared
      * and $autoResource is true, shaping by RESOURCE_SHAPE.
      *
-     * @param  array<string, mixed>  $data
+     * @param  TInput  $data
      * @param  HttpRequest  $request  Handed to REQUEST (its route and user) and to the RESOURCE.
      *                                Inject Illuminate\Http\Request: outside HTTP, such as in a
      *                                queued job, Laravel binds one with no input or route.
@@ -87,14 +94,45 @@ abstract class BaseUseCase
     }
 
     /**
-     * Execute the use case with validation and transaction handling, without shaping the result.
-     * BaseController uses it so it can shape the result itself.
+     * Execute the use case with validation and transaction handling, without shaping the result,
+     * for a caller that shapes or uses the result itself, such as another UseCase or a job.
      *
-     * @param  array<string, mixed>  $data
+     * @param  TInput  $data
      * @param  HttpRequest  $request  Handed to REQUEST, for its route and user.
      * @return TResult
      */
     public function handleWithoutResource(array $data, HttpRequest $request): mixed
+    {
+        return $this->validateAndExecute($data, $request);
+    }
+
+    /**
+     * handleWithoutResource() for input whose shape nothing has checked: a request body, a CSV
+     * row, a decoded payload. REQUEST validates it into TInput at runtime, so a UseCase with no
+     * REQUEST refuses it, internal or not. BaseController uses it.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  HttpRequest  $request  Handed to REQUEST, for its route and user.
+     * @return TResult
+     *
+     * @throws LogicException When the UseCase declares no REQUEST.
+     */
+    public function handleUntrusted(array $data, HttpRequest $request): mixed
+    {
+        if (static::REQUEST === null) {
+            throw new LogicException(
+                static::class . ' declares no REQUEST, so it cannot take untrusted input. Set REQUEST, or pass its TInput to handleWithoutResource().'
+            );
+        }
+
+        return $this->validateAndExecute($data, $request);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return TResult
+     */
+    private function validateAndExecute(array $data, HttpRequest $request): mixed
     {
         UseCaseExecutionContext::add(static::class, $data);
 
@@ -111,8 +149,13 @@ abstract class BaseUseCase
      * Runs REQUEST through Laravel's own FormRequest steps (FormRequest::validateResolved()) on
      * $data, and returns what it validated. Keys the rules do not name are dropped.
      *
+     * The validated array is returned as TInput on trust: PHPStan cannot read REQUEST's rules,
+     * so nothing checks that they produce the declared shape. Keep the two in step by hand.
+     * Without a REQUEST, an internal UseCase's $data is returned as it is: only
+     * handleWithoutResource() reaches that branch, and PHPStan has checked its caller's TInput.
+     *
      * @param  array<string, mixed>  $data
-     * @return array<string, mixed>
+     * @return TInput
      *
      * @throws ValidationException
      */
@@ -124,6 +167,7 @@ abstract class BaseUseCase
         // validate as normal. When none is declared, the caller is trusted code.
         if ($formRequestClass === null) {
             if ($this->isInternalUseCase) {
+                /** @var TInput $data Typed by handleWithoutResource()'s caller; handleUntrusted() never gets here. */
                 return $data;
             }
 
@@ -147,7 +191,7 @@ abstract class BaseUseCase
 
         $formRequest->validateResolved();
 
-        /** @var array<string, mixed> $validated */
+        /** @var TInput $validated Trusted, not checked: see the docblock. */
         $validated = $formRequest->validated();
 
         return $validated;
@@ -171,7 +215,7 @@ abstract class BaseUseCase
     /**
      * The actual use case logic - to be implemented by concrete classes.
      *
-     * @param  array<string, mixed>  $data
+     * @param  TInput  $data
      * @return TResult
      */
     abstract protected function execute(array $data);

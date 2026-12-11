@@ -11,7 +11,7 @@ use Ylsalame\LaravelUseCases\Tests\Fixtures\Requests\EmptyRequest;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\Resources\ItemResource;
 
 /**
- * @extends BaseUseCase<LengthAwarePaginator<int, string>>
+ * @extends BaseUseCase<array{}, LengthAwarePaginator<int, string>>
  */
 final class PaginatedUseCase extends BaseUseCase
 {

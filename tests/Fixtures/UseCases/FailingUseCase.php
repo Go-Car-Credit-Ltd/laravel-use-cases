@@ -11,7 +11,7 @@ use Ylsalame\LaravelUseCases\Tests\Fixtures\Requests\EmptyRequest;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\Resources\PassThroughResource;
 
 /**
- * @extends BaseUseCase<never>
+ * @extends BaseUseCase<array{}, never>
  */
 final class FailingUseCase extends BaseUseCase
 {

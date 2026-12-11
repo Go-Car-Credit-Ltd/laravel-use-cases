@@ -82,7 +82,7 @@ use Ylsalame\LaravelUseCases\BaseUseCase;
 use Ylsalame\LaravelUseCases\Http\Resources\ResourceShape;
 
 /**
- * @extends BaseUseCase<Collection<int, User>>
+ * @extends BaseUseCase<array{}, Collection<int, User>>
  */
 final class UserIndexUseCase extends BaseUseCase
 {
@@ -124,14 +124,38 @@ PHP requires each overriding constant to state its type (`public const string RE
 
 | Declaration | Default | Meaning |
 |---|---|---|
-| `public const ?string REQUEST` | `null` | The `UseCaseRequest` that validates `$data`. Required unless the UseCase is internal. |
+| `public const ?string REQUEST` | `null` | The `UseCaseRequest` that validates `$data`. Required unless the UseCase is internal, and by `handleUntrusted()` even then. |
 | `public const ?string RESOURCE` | `null` | The Resource (a `JsonResource`) that shapes the result. Required by every shape except `None`, and must be absent for `None`. |
 | `public const ?ResourceShape RESOURCE_SHAPE` | `null` | How the result becomes output (see below). Required for an endpoint, and for `handle()` when `RESOURCE` is declared. |
 | `protected bool $isInternalUseCase` | `false` | When `true`, the UseCase cannot be run from an endpoint, and may omit `REQUEST`. |
 | `protected bool $autoResource` | `true` | When `false`, `handle()` returns the raw result even when `RESOURCE` is declared. |
 | `protected bool $transactional` | `true` | See "Transactions" below. |
 
-Declare what `execute()` returns with `@extends BaseUseCase<TResult>`. `handleWithoutResource()` then returns `TResult` to callers, so a UseCase that calls another one gets a typed result.
+### Typed input and result
+
+Each UseCase declares two types with `@extends BaseUseCase<TInput, TResult>`:
+
+- `TInput`: the array `execute()` receives, which is what `REQUEST`'s rules validate into. Use `array{}` when the rules are empty.
+- `TResult`: what `execute()` returns, and so what `handleWithoutResource()` returns to its caller.
+
+```php
+/**
+ * @extends BaseUseCase<array{name: string, email: string, nickname?: string|null}, User>
+ */
+final class UserCreateUseCase extends BaseUseCase
+{
+    public const string REQUEST = UserCreateRequest::class;
+
+    protected function execute(array $data): User
+    {
+        return User::create($data); // $data['name'] is a string to PHPStan
+    }
+}
+```
+
+PHPStan then checks both sides: inside `execute()`, `$data['emial']` is an error; a caller passing `['nmae' => ...]` to `handle()` or `handleWithoutResource()` is an error; and a caller reading the result gets `User`.
+
+What nothing checks is that `REQUEST`'s rules produce `TInput`: PHPStan can't read validation rules, so the package takes the validated array as `TInput` on trust. Keep the two in step by hand: a field the rules make optional or nullable is optional (`?`) or nullable in `TInput`.
 
 ### Result shapes
 
@@ -208,7 +232,18 @@ Context is merged last, so a caller can't forge it by sending `client_ip` in the
 
 ## Calling a UseCase from code
 
-When one UseCase needs logic another already holds, call it directly instead of duplicating the logic. For example, a CSV import UseCase can call the single-record create UseCase for each row:
+When one UseCase needs logic another already holds, call it directly instead of duplicating the logic. Which method you call depends on whether your data already has the other UseCase's `TInput` shape.
+
+Data you built yourself, from typed values, has that shape, and PHPStan checks it:
+
+```php
+$project = $this->projectCreate->handleWithoutResource(
+    ['name' => $data['name'], 'owner_id' => $user->id],
+    $this->request,
+);
+```
+
+Data nothing has checked yet, such as a CSV row or a decoded payload, goes to `handleUntrusted()`, where the other UseCase's `REQUEST` validates it at runtime. For example, a CSV import UseCase calling the single-record create UseCase for each row:
 
 ```php
 public function __construct(
@@ -220,17 +255,18 @@ public function __construct(
 protected function execute(array $data): int
 {
     foreach ($data['rows'] as $row) {
-        $this->projectCreate->handleWithoutResource($row, $this->request);
+        $this->projectCreate->handleUntrusted($row, $this->request);
     }
 
     return count($data['rows']);
 }
 ```
 
-- `handleWithoutResource($data, $request)` validates and runs `execute()`, and returns its raw, typed result.
-- `handle($data, $request)` does the same and, when `RESOURCE` is declared and `$autoResource` is `true`, shapes the result exactly as an endpoint would, returning its array form.
+- `handleWithoutResource($data, $request)` takes `TInput`, validates it and runs `execute()`, and returns its raw `TResult`.
+- `handleUntrusted($data, $request)` does the same for any `array<string, mixed>`. A UseCase with no `REQUEST` refuses it with a `LogicException`, internal or not, because nothing would check the data. `runUseCase()` uses it for the request body.
+- `handle($data, $request)` takes `TInput` like `handleWithoutResource()` and, when `RESOURCE` is declared and `$autoResource` is `true`, shapes the result exactly as an endpoint would, returning its array form.
 
-Both hand `$request` to `REQUEST`, for its route and user, and `handle()` also hands it to the Resource; nothing is read from the global request. Inject `Illuminate\Http\Request` through the constructor: in an HTTP request it is the current request; in a queued job or an Artisan command, Laravel binds a request with no input or route, whose user is whoever the auth guard holds (normally nobody).
+All three hand `$request` to `REQUEST`, for its route and user, and `handle()` also hands it to the Resource; nothing is read from the global request. Inject `Illuminate\Http\Request` through the constructor: in an HTTP request it is the current request; in a queued job or an Artisan command, Laravel binds a request with no input or route, whose user is whoever the auth guard holds (normally nobody).
 
 ## Transactions
 
@@ -304,14 +340,14 @@ $this->app->bind(UseCaseExceptionHandler::class, MyExceptionHandler::class);
 
 - A UseCase has one method: `execute(array $data)`.
 - UseCases do **NOT** receive single named parameters; everything comes in `$data`.
-- Access data by key: `$data['project_uuid']`, `$data['name']`.
+- Access data by key: `$data['project_uuid']`, `$data['name']`. Each key's type comes from `TInput` (see "Typed input and result").
 - Don't wrap logic in try/catch to build error responses: `runUseCase()` already hands every exception to the exception handler.
 
 ## Best practices
 
 - Keep UseCases focused on a single responsibility.
 - Use dependency injection for other UseCases when needed.
-- Return the appropriate data type (Model, Collection, array, void) and declare it in `@extends BaseUseCase<...>`.
+- Return the appropriate data type (Model, Collection, array, void) and declare it, with the input shape, in `@extends BaseUseCase<TInput, TResult>`.
 
 ## Development
 

@@ -12,7 +12,7 @@ use Ylsalame\LaravelUseCases\Tests\Fixtures\Support\ExecutionRecorder;
 /**
  * Declares RESOURCE_SHAPE Single but no RESOURCE: an endpoint must refuse it before execute().
  *
- * @extends BaseUseCase<array{executed: true}>
+ * @extends BaseUseCase<array{name: string, nickname?: string|null}, array{executed: true}>
  */
 final class NoResourceUseCase extends BaseUseCase
 {

@@ -79,17 +79,36 @@ class HandleTest extends TestCase
         self::assertFalse(ExecutionRecorder::$executed, 'execute() must not run when the declarations are wrong');
     }
 
-    public function test_handle_rejects_data_the_request_rules_reject(): void
+    public function test_untrusted_input_the_request_rules_reject_is_refused(): void
     {
         $this->expectException(ValidationException::class);
 
-        (new GreetUseCase())->handle([], new Request());
+        (new GreetUseCase())->handleUntrusted([], new Request());
+    }
+
+    public function test_untrusted_input_is_validated_into_the_input_execute_receives(): void
+    {
+        $result = (new GreetUseCase())->handleUntrusted(['name' => 'Ann', 'unnamed' => 'dropped'], new Request());
+
+        self::assertSame(['greeting' => 'Hello Ann'], $result);
+    }
+
+    public function test_untrusted_input_is_refused_by_a_use_case_with_no_request_even_an_internal_one(): void
+    {
+        try {
+            (new InternalUseCase())->handleUntrusted(['anything' => 1], new Request());
+            self::fail('Untrusted input must not reach execute() unvalidated.');
+        } catch (LogicException $e) {
+            self::assertStringContainsString(InternalUseCase::class . ' declares no REQUEST, so it cannot take untrusted input', $e->getMessage());
+        }
+
+        self::assertSame([], UseCaseExecutionContext::all(), 'Refused before the UseCase is recorded or run.');
     }
 
     public function test_validation_stops_at_the_first_failing_rule_of_a_field(): void
     {
         try {
-            (new GreetUseCase())->handle(['name' => 12, 'nickname' => 12], new Request());
+            (new GreetUseCase())->handleUntrusted(['name' => 12, 'nickname' => 12], new Request());
             self::fail('the rules must reject an integer name and nickname');
         } catch (ValidationException $e) {
             // Without bail, 12 fails both "string" and "min:3".

@@ -10,7 +10,7 @@ use Ylsalame\LaravelUseCases\BaseUseCase;
 /**
  * Internal; reports the transaction depth execute() ran at.
  *
- * @extends BaseUseCase<array{level: int}>
+ * @extends BaseUseCase<array{}, array{level: int}>
  */
 final class TransactionProbeUseCase extends BaseUseCase
 {

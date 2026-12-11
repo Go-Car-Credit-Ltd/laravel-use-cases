@@ -12,7 +12,7 @@ use Ylsalame\LaravelUseCases\Tests\Fixtures\Resources\ItemResource;
 /**
  * Declares Collection but returns a string.
  *
- * @extends BaseUseCase<string>
+ * @extends BaseUseCase<array{}, string>
  */
 final class CollectionGivenScalarUseCase extends BaseUseCase
 {

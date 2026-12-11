@@ -12,7 +12,7 @@ use Ylsalame\LaravelUseCases\Tests\Fixtures\Resources\ItemResource;
 /**
  * Returns a list but declares Single, so the whole list goes into one Resource.
  *
- * @extends BaseUseCase<list<string>>
+ * @extends BaseUseCase<array{}, list<string>>
  */
 final class SingleListUseCase extends BaseUseCase
 {

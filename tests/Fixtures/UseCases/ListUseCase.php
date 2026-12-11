@@ -10,7 +10,7 @@ use Ylsalame\LaravelUseCases\Tests\Fixtures\Requests\EmptyRequest;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\Resources\ItemResource;
 
 /**
- * @extends BaseUseCase<list<string>>
+ * @extends BaseUseCase<array{}, list<string>>
  */
 final class ListUseCase extends BaseUseCase
 {

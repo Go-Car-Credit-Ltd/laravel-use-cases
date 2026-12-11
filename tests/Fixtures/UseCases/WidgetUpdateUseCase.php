@@ -10,7 +10,7 @@ use Ylsalame\LaravelUseCases\Tests\Fixtures\Requests\WidgetRequest;
 use Ylsalame\LaravelUseCases\Tests\Fixtures\Resources\PassThroughResource;
 
 /**
- * @extends BaseUseCase<array{acted_on: mixed, client_ip: mixed}>
+ * @extends BaseUseCase<array{widget_id: string, client_ip?: string|null}, array{acted_on: string, client_ip: string|null}>
  */
 final class WidgetUpdateUseCase extends BaseUseCase
 {

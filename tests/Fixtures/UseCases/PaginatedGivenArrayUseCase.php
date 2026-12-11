@@ -12,7 +12,7 @@ use Ylsalame\LaravelUseCases\Tests\Fixtures\Resources\ItemResource;
 /**
  * Declares Paginated but returns a plain list.
  *
- * @extends BaseUseCase<list<string>>
+ * @extends BaseUseCase<array{}, list<string>>
  */
 final class PaginatedGivenArrayUseCase extends BaseUseCase
 {

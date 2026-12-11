@@ -11,7 +11,7 @@ use Ylsalame\LaravelUseCases\Tests\Fixtures\Resources\RequestPathResource;
 /**
  * Internal, shaped by a Resource that reports the request's path.
  *
- * @extends BaseUseCase<null>
+ * @extends BaseUseCase<array{}, null>
  */
 final class RequestPathUseCase extends BaseUseCase
 {

@@ -29,7 +29,8 @@ use Ylsalame\LaravelUseCases\Http\Responses\SuccessResponseHandler;
 abstract class BaseController extends Controller
 {
     /**
-     * @param  class-string<BaseUseCase<mixed>>  $useCaseClass
+     * @param  class-string<BaseUseCase<*, mixed>>  $useCaseClass  Any TInput: the request body is
+     *                                                               untrusted, so REQUEST checks it.
      * @param  array<string, mixed>  $context  Values the controller supplies itself, such as
      *                                          $request->ip(). Merged last, so they win over body
      *                                          fields and route parameters of the same name. Like
@@ -56,7 +57,7 @@ abstract class BaseController extends Controller
             // Checked before execute() so a declaration mistake can't surface after a commit.
             $shape = ResourceShaper::declaredShape($useCaseClass, $useCase::RESOURCE_SHAPE, $useCase::RESOURCE);
 
-            $result = $useCase->handleWithoutResource($data, $request);
+            $result = $useCase->handleUntrusted($data, $request);
 
             $output = ResourceShaper::shape($useCaseClass, $shape, $useCase::RESOURCE, $result, $request);
 

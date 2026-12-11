@@ -82,7 +82,7 @@ class ValidationRulesTest extends TestCase
     public function test_string_form_rules_also_stop_at_the_first_failure(): void
     {
         try {
-            (new GreetUseCase())->handle(['name' => 'Ann', 'nickname' => ['a']], new Request());
+            (new GreetUseCase())->handleUntrusted(['name' => 'Ann', 'nickname' => ['a']], new Request());
             self::fail('An invalid nickname was accepted.');
         } catch (ValidationException $e) {
             self::assertSame(['The nickname field must be a string.'], $e->validator->errors()->get('nickname'));

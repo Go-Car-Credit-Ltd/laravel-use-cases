@@ -10,7 +10,7 @@ use Ylsalame\LaravelUseCases\Tests\Fixtures\Requests\ObjectRuleRequest;
 /**
  * Validated by a FormRequest whose rule is a single rule object.
  *
- * @extends BaseUseCase<array<string, mixed>>
+ * @extends BaseUseCase<array{colour?: string}, array{colour?: string}>
  */
 final class ObjectRuleUseCase extends BaseUseCase
 {
