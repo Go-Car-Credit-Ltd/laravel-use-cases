@@ -3,18 +3,20 @@
 namespace Ylsalame\LaravelUseCases\Exceptions;
 
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Throwable;
 
 /**
- * Interface for custom error handlers that receive UseCase error data.
- * Implement this when using error_handler_mode = 'custom'.
+ * Turns an exception from a UseCase endpoint into the JSON response.
+ *
+ * The package binds PackageExceptionHandler. To replace it, bind your own implementation in a
+ * service provider. To adjust its response instead, inject PackageExceptionHandler into your
+ * implementation and change what it returns.
  */
 interface UseCaseExceptionHandler
 {
     /**
-     * Handle the exception and return a JSON response.
-     *
-     * @param  mixed  $data  The data that was passed to the UseCase (route params + request input)
+     * @param  array<string, mixed>  $data  The input collected for the UseCase: body, route parameters and controller context.
      */
-    public function handle(Throwable $exception, mixed $data): JsonResponse;
+    public function handle(Throwable $exception, array $data, Request $request): JsonResponse;
 }

@@ -2,58 +2,78 @@
 
 namespace Ylsalame\LaravelUseCases\Exceptions;
 
-use Illuminate\Http\Exceptions\HttpResponseException;
+use Exception;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Auth\AuthenticationException;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Throwable;
+use Ylsalame\LaravelUseCases\Http\Responses\ErrorResponseBody;
 use Ylsalame\LaravelUseCases\Support\UseCaseExecutionContext;
 
 /**
- * Default package error handler for UseCase API errors.
- * Based on ApiException pattern - handles common exception types and returns structured JSON.
+ * Default package error handler for UseCase API errors: maps common exception types to a status
+ * code and a structured JSON body. With app.debug true, the body also carries the exception
+ * detail; otherwise that detail is only logged.
  */
 class PackageExceptionHandler implements UseCaseExceptionHandler
 {
-    public function handle(Throwable $exception, mixed $data): JsonResponse
+    /** Header a caller can send to have its own id echoed back as requestId. */
+    public const string REQUEST_ID_HEADER = 'X-Request-ID';
+
+    public const string MESSAGE_UNAUTHENTICATED = 'unauthorized';
+
+    public const string MESSAGE_RECORD_NOT_FOUND = 'Target record not found';
+
+    public const string MESSAGE_UNEXPECTED = 'An unexpected error has happened';
+
+    /**
+     * Returned when building the error response itself failed. A-0034 is a package error code,
+     * separate from HTTP status codes, so this failure can be told apart from the exception
+     * being reported. With app.debug true, errorData carries the message of that failure.
+     */
+    public const string MESSAGE_HANDLER_FAILED = 'Error code A-0034';
+
+    /** Replaces object values in the logged request parameters. */
+    private const string OBJECT_PLACEHOLDER = '<object>';
+
+    /** Separates the fields of the single error log line. */
+    private const string LOG_FIELD_SEPARATOR = ' || ';
+
+    private const int JSON_OPTIONS = JSON_PRETTY_PRINT;
+
+    public function handle(Throwable $exception, array $data, Request $request): JsonResponse
     {
+        $debug = false;
+
         try {
-            $requestId = request()->header('X-Request-ID') ?? uniqid();
-            $exceptionCode = $this->getExceptionCode($exception);
+            $debug = config('app.debug') === true;
+            $statusCode = $this->statusCodeFor($exception);
+            $route = $request->route();
 
             $routeParameters = [];
             $requestParameters = [];
-            if (request()->route()) {
-                $routeParameters = request()->route()->parameters();
-                $requestParameters = request()->all();
-            }
-
-            foreach ($requestParameters as &$requestParameterValue) {
-                if (is_object($requestParameterValue)) {
-                    $requestParameterValue = '<object>';
-                }
-            }
-
-            $stackTrace = $exception->getTrace();
-            $formattedTrace = [];
-            foreach ($stackTrace as $key => $stackPoint) {
-                $trace = "#$key ";
-                $trace .= ($stackPoint['file'] ?? 'unknown file');
-                $trace .= ' ) @LINE ' . ($stackPoint['line'] ?? 'unknown line') . ': ';
-                $trace .= (isset($stackPoint['class']) ? $stackPoint['class'] . '->' : '');
-                $trace .= $stackPoint['function'] . '()';
-                $formattedTrace[] = $trace;
+            if ($route instanceof Route) {
+                $routeParameters = $route->parameters();
+                $requestParameters = array_map(
+                    static fn (mixed $value): mixed => is_object($value) ? self::OBJECT_PLACEHOLDER : $value,
+                    $request->all()
+                );
             }
 
             $errorData = [
                 'timestamp' => microtime(true),
                 'environment' => config('app.env'),
-                'routeAction' => Route::currentRouteAction(),
-                'currentUrl' => url()->current(),
-                'requestMethod' => request()->method(),
+                'routeAction' => $route instanceof Route ? $route->getAction('controller') : null,
+                'currentUrl' => $request->url(),
+                'requestMethod' => $request->method(),
                 'exceptionType' => get_class($exception),
                 'msg' => $exception->getMessage(),
                 'line' => $exception->getLine(),
@@ -61,112 +81,109 @@ class PackageExceptionHandler implements UseCaseExceptionHandler
                 'methodData' => json_encode($data),
                 'routeParameters' => json_encode($routeParameters),
                 'requestParameters' => json_encode($requestParameters),
-                'statusCode' => $exceptionCode,
-                'trace' => $formattedTrace,
+                'statusCode' => $statusCode,
+                'trace' => $this->formatTrace($exception),
                 'useCaseExecutions' => UseCaseExecutionContext::all(),
             ];
 
-            $errorDataString = '';
+            $logFields = [];
             foreach ($errorData as $key => $value) {
-                if ($errorDataString !== '') {
-                    $errorDataString .= ' || ';
-                }
-                $errorDataString .= $key . ': ' . (is_array($value) ? json_encode($value) : $value);
+                $logFields[] = $key . ': ' . $this->stringify($value);
             }
-            Log::error($errorDataString);
+            // Fully qualified: an unqualified call in a namespace also checks for a namespaced
+            // function of that name first.
+            Log::error(\implode(self::LOG_FIELD_SEPARATOR, $logFields));
 
-            if (config('app.debug', false) === false) {
-                $errorData = [];
-            }
+            $body = new ErrorResponseBody(
+                statusCode: $statusCode,
+                message: $this->messageFor($exception),
+                requestId: $this->requestId($request),
+                timestamp: microtime(true),
+                errorData: $debug ? $errorData : [],
+                errors: $exception instanceof ValidationException ? $exception->validator->errors()->messages() : null,
+                debug: $debug,
+            );
 
-            $responseData = $this->buildResponseData('failure', $exceptionCode, $requestId, $errorData);
+            return response()->json($body->toArray(), $statusCode, [], self::JSON_OPTIONS);
+        } catch (Exception $e) {
+            $body = new ErrorResponseBody(
+                statusCode: Response::HTTP_INTERNAL_SERVER_ERROR,
+                message: self::MESSAGE_HANDLER_FAILED,
+                requestId: $this->requestId($request),
+                timestamp: microtime(true),
+                errorData: $debug ? [$e->getMessage()] : [],
+                errors: null,
+                debug: $debug,
+            );
 
-            if ($exception instanceof HttpResponseException) {
-                if (isset($data['errors'])) {
-                    $responseData['errors'] = $data['errors'];
-                }
-                return response()->json($responseData, $exceptionCode, [], JSON_PRETTY_PRINT);
-            }
-
-            if ($exception instanceof ValidationException) {
-                $responseData['errors'] = $exception->errors();
-                return response()->json($responseData, $exceptionCode, [], JSON_PRETTY_PRINT);
-            }
-
-            if ($exception instanceof \Illuminate\Auth\AuthenticationException) {
-                $responseData['message'] = 'unauthorized';
-                return response()->json($responseData, $exceptionCode, [], JSON_PRETTY_PRINT);
-            }
-
-            if ($exception instanceof NotFoundHttpException) {
-                $responseData['message'] = $exception->getMessage();
-                return response()->json($responseData, $exceptionCode, [], JSON_PRETTY_PRINT);
-            }
-
-            if ($exception instanceof \Illuminate\Database\Eloquent\ModelNotFoundException) {
-                $responseData['message'] = 'Target record not found';
-                return response()->json($responseData, $exceptionCode, [], JSON_PRETTY_PRINT);
-            }
-
-            if ($exception instanceof HttpException) {
-                $responseData['message'] = $exception->getMessage();
-                return response()->json($responseData, $exceptionCode, [], JSON_PRETTY_PRINT);
-            }
-
-            $responseData['message'] = 'An unexpected error has happened';
-            return response()->json($responseData, $exceptionCode, [], JSON_PRETTY_PRINT);
-        } catch (\Exception $e) {
-            $requestId = request()->header('X-Request-ID') ?? uniqid();
-            return response()->json([
-                'status' => 'failure',
-                'statusCode' => 500,
-                'message' => 'Error code A-0034',
-                'data' => [],
-                'requestId' => $requestId,
-                'errorData' => [$e->getMessage()],
-            ], 500, [], JSON_PRETTY_PRINT);
+            return response()->json($body->toArray(), Response::HTTP_INTERNAL_SERVER_ERROR, [], self::JSON_OPTIONS);
         }
     }
 
-    private function getExceptionCode(Throwable $exception): int
+    private function statusCodeFor(Throwable $exception): int
     {
-        if ($exception instanceof NotFoundHttpException) {
-            return 404;
-        }
-        if ($exception instanceof \Illuminate\Database\Eloquent\ModelNotFoundException
-            || $exception instanceof \Illuminate\Http\Exceptions\HttpResponseException
-            || $exception instanceof ValidationException) {
-            return 422;
-        }
-        if ($exception instanceof \Illuminate\Auth\AuthenticationException) {
-            return 401;
-        }
-        if ($exception instanceof HttpException) {
-            return $exception->getStatusCode();
-        }
-
-        return 500;
+        return match (true) {
+            $exception instanceof NotFoundHttpException => Response::HTTP_NOT_FOUND,
+            $exception instanceof ModelNotFoundException,
+            $exception instanceof ValidationException => Response::HTTP_UNPROCESSABLE_ENTITY,
+            $exception instanceof AuthenticationException => Response::HTTP_UNAUTHORIZED,
+            $exception instanceof AuthorizationException => $exception->status() ?? Response::HTTP_FORBIDDEN,
+            $exception instanceof HttpException => $exception->getStatusCode(),
+            default => Response::HTTP_INTERNAL_SERVER_ERROR,
+        };
     }
 
     /**
-     * @param  array<string, mixed>  $errorData
-     * @return array<string, mixed>
+     * The "message" of the response, or null for a validation failure, which carries "errors"
+     * instead.
      */
-    private function buildResponseData(string $status, int $statusCode, string $requestId, array $errorData): array
+    private function messageFor(Throwable $exception): ?string
     {
-        $data = [
-            'status' => $status,
-            'statusCode' => $statusCode,
-            'data' => null,
-            'requestId' => $requestId,
-            'timestamp' => microtime(true),
-            'errorData' => $errorData,
-        ];
+        return match (true) {
+            $exception instanceof ValidationException => null,
+            $exception instanceof AuthenticationException => self::MESSAGE_UNAUTHENTICATED,
+            $exception instanceof AuthorizationException => $exception->getMessage(),
+            // Before HttpException: NotFoundHttpException is one.
+            $exception instanceof NotFoundHttpException => $exception->getMessage(),
+            $exception instanceof ModelNotFoundException => self::MESSAGE_RECORD_NOT_FOUND,
+            $exception instanceof HttpException => $exception->getMessage(),
+            default => self::MESSAGE_UNEXPECTED,
+        };
+    }
 
-        if (config('app.debug') === true) {
-            $data['debug'] = true;
+    /**
+     * @return list<string>
+     */
+    private function formatTrace(Throwable $exception): array
+    {
+        $formattedTrace = [];
+        foreach ($exception->getTrace() as $index => $frame) {
+            $formattedTrace[] = sprintf(
+                '#%d %s ) @LINE %s: %s%s()',
+                $index,
+                $frame['file'] ?? 'unknown file',
+                $frame['line'] ?? 'unknown line',
+                isset($frame['class']) ? $frame['class'] . '->' : '',
+                $frame['function'],
+            );
         }
 
-        return $data;
+        return $formattedTrace;
+    }
+
+    private function requestId(Request $request): string
+    {
+        $header = $request->header(self::REQUEST_ID_HEADER);
+
+        return is_string($header) ? $header : uniqid();
+    }
+
+    private function stringify(mixed $value): string
+    {
+        if (is_scalar($value) || $value === null) {
+            return (string) $value;
+        }
+
+        return (string) json_encode($value);
     }
 }

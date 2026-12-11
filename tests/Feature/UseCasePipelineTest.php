@@ -4,96 +4,64 @@ declare(strict_types=1);
 
 namespace Ylsalame\LaravelUseCases\Tests\Feature;
 
-use Orchestra\Testbench\TestCase;
+use Illuminate\Http\Request;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Ylsalame\LaravelUseCases\BaseUseCase;
+use Ylsalame\LaravelUseCases\Exceptions\PackageExceptionHandler;
+use Ylsalame\LaravelUseCases\Http\Controllers\BaseController;
+use Ylsalame\LaravelUseCases\Http\Requests\UseCaseRequest;
+use Ylsalame\LaravelUseCases\Http\Resources\ResourceShaper;
+use Ylsalame\LaravelUseCases\Http\Responses\ErrorResponseBody;
+use Ylsalame\LaravelUseCases\Http\Responses\JsonSuccessResponseHandler;
 use Ylsalame\LaravelUseCases\Providers\LaravelUseCasesServiceProvider;
-use Ylsalame\LaravelUseCases\Tests\Concerns\WritesUseCaseFixtures;
+use Ylsalame\LaravelUseCases\Support\UseCaseExecutionContext;
+use Ylsalame\LaravelUseCases\Tests\Fixtures\Controllers\WidgetController;
+use Ylsalame\LaravelUseCases\Tests\TestCase;
 
 /**
- * The end-to-end pipeline: route → FormRequest → UseCase → Resource, with the controller
- * inferring all three from its own class name.
+ * The end-to-end pipeline: route → controller method → REQUEST → UseCase → RESOURCE → response,
+ * wired only by the ::class names the controller and the UseCase declare.
  */
+#[CoversClass(BaseController::class)]
+#[CoversClass(JsonSuccessResponseHandler::class)]
+#[UsesClass(LaravelUseCasesServiceProvider::class)]
+#[UsesClass(BaseUseCase::class)]
+#[UsesClass(PackageExceptionHandler::class)]
+#[UsesClass(ResourceShaper::class)]
+#[UsesClass(UseCaseExecutionContext::class)]
+#[UsesClass(ErrorResponseBody::class)]
+#[UsesClass(UseCaseRequest::class)]
 class UseCasePipelineTest extends TestCase
 {
-    use WritesUseCaseFixtures;
-
-    protected function getPackageProviders($app): array
-    {
-        return [LaravelUseCasesServiceProvider::class];
-    }
-
-    protected function getEnvironmentSetUp($app): void
-    {
-        $app['config']->set('laravel-use-cases.require_test_class', false);
-    }
-
-    protected function defineRoutes($router): void
-    {
-        $router->get('/dummy', [\App\Http\Controllers\DummyController::class, 'index']);
-    }
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        $this->writeFixture('app/Http/Controllers/DummyController.php', <<<'CODE'
-            <?php
-            namespace App\Http\Controllers;
-            use Ylsalame\LaravelUseCases\Http\Controllers\BaseController;
-            class DummyController extends BaseController {}
-            CODE);
-
-        $this->writeFixture('app/Http/Requests/Dummy/DummyIndexRequest.php', <<<'CODE'
-            <?php
-            namespace App\Http\Requests\Dummy;
-            use Illuminate\Foundation\Http\FormRequest;
-            class DummyIndexRequest extends FormRequest
-            {
-                public function authorize(): bool { return true; }
-                public function rules(): array { return ['name' => ['required', 'string']]; }
-            }
-            CODE);
-
-        $this->writeFixture('app/UseCases/Dummy/DummyIndexUseCase.php', <<<'CODE'
-            <?php
-            namespace App\UseCases\Dummy;
-            use Ylsalame\LaravelUseCases\BaseUseCase;
-            class DummyIndexUseCase extends BaseUseCase
-            {
-                protected function execute(array $data)
-                {
-                    return ['greeting' => 'Hello '.$data['name']];
-                }
-            }
-            CODE);
-
-        $this->writeFixture('app/Http/Resources/Dummy/DummyIndexResource.php', <<<'CODE'
-            <?php
-            namespace App\Http\Resources\Dummy;
-            use Illuminate\Http\Resources\Json\JsonResource;
-            class DummyIndexResource extends JsonResource
-            {
-                public function toArray($request): array { return $this->resource; }
-            }
-            CODE);
-    }
-
-    protected function tearDown(): void
-    {
-        $this->removeWrittenFixtures();
-
-        parent::tearDown();
-    }
-
     public function test_use_case_pipeline_executes_and_transforms_response(): void
     {
-        $response = $this->getJson('/dummy?name=John');
+        $response = $this->getJson('/greet?name=John');
 
         $response->assertStatus(200);
-        $response->assertJson(['greeting' => 'Hello John']);
+        $response->assertExactJson(['greeting' => 'Hello John']);
+    }
+
+    public function test_a_controller_method_called_without_routing_uses_the_request_body_alone(): void
+    {
+        $response = (new WidgetController())->greet(Request::create('/greet', 'GET', ['name' => 'Ann']));
+
+        self::assertSame(['greeting' => 'Hello Ann'], $response->getData(true));
     }
 
     public function test_the_form_request_rules_are_enforced(): void
     {
-        $this->getJson('/dummy')->assertStatus(422);
+        $response = $this->getJson('/greet');
+
+        $response->assertStatus(422);
+        $response->assertJsonValidationErrors('name');
+    }
+
+    public function test_input_the_rules_do_not_name_never_reaches_the_use_case(): void
+    {
+        $response = $this->postJson('/widgets/w-1', ['smuggled' => 'x']);
+
+        $response->assertStatus(200);
+        $response->assertExactJson(['acted_on' => 'w-1', 'client_ip' => null]);
     }
 }
